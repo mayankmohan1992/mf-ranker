@@ -110,5 +110,24 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-      - id: deployment
+
+      # deploy-pages@v4 fails BEFORE it starts often enough to matter: on 26 and 28 Nov the
+      # step aborted with "Fetching artifact metadata failed" followed by "No artifacts named
+      # github-pages were found for this workflow run", although upload-pages-artifact had just
+      # succeeded in the same job. That is a transient Actions API blip, not a build fault, and
+      # it turned a good run red — the 04:00 IST retry cron only masked it an hour later.
+      # Both attempts deploy the same uploaded artifact; the second decides the run's colour.
+      - name: Deploy to Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Cool off before retrying a transient Pages API failure
+        if: steps.deploy.outcome == 'failure'
+        run: |
+          echo "::warning::the first Pages deployment attempt failed; retrying in 60s"
+          sleep 60
+
+      - name: Deploy to Pages (retry after a transient API failure)
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4

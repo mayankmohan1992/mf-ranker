@@ -9,6 +9,7 @@ between GitHub Actions runs.
 """
 from __future__ import annotations
 
+import bisect
 import datetime as dt
 import gzip
 import os
@@ -16,6 +17,8 @@ import shutil
 import sqlite3
 
 from . import amfi, categories
+from . import sip as sipmod
+from .compute import has_discontinuity
 
 EPOCH = dt.date(1970, 1, 1)
 STALE_MARGIN = 40   # days of slack so boundary schemes are not dropped by pack()
@@ -49,6 +52,11 @@ CREATE TABLE IF NOT EXISTS scheme_isin (
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS suspect (
+    code TEXT PRIMARY KEY,
+    reason TEXT
 );
 """
 
@@ -189,6 +197,10 @@ class Store:
         """code -> latest ISIN seen in AMFI files."""
         return dict(self.db.execute("SELECT code,isin FROM scheme_isin"))
 
+    def suspects(self):
+        """Codes whose NAV series contains a non-market discontinuity."""
+        return {r[0] for r in self.db.execute("SELECT code FROM suspect")}
+
     def series(self):
         """Yield (code, [ (day, nav), ... ]) ordered by date."""
         cur = self.db.execute("SELECT code, day, nav FROM nav ORDER BY code, day")
@@ -210,12 +222,18 @@ class Store:
     def pack(self, out_path: str, keep_daily_days: int = 45, keep_years: float = 3.0) -> str:
         """Write a compact, single-file snapshot of the store for the `state` branch.
 
-        The snapshot must be *lossless for the product*, not merely small. The
-        product samples every series on a Friday grid with "as of" semantics
-        (last NAV on or before the date), so for older history we keep exactly
-        the row that sampler would pick for each Friday - including the Thursday
-        before a market-holiday Friday. Any coarser rule (all Fridays, last row
-        per week bin, ...) silently shifts every historical return.
+        The snapshot must be *lossless for the product*, not merely small.
+        The product samples every series on a Friday grid with "as of"
+        semantics (last NAV on or before the date), so for older history we keep
+        exactly the row that sampler would pick for each Friday - including the
+        Thursday before a market-holiday Friday. Any coarser rule (all Fridays,
+        last row per week bin, ...) silently shifts every historical return.
+
+        The SIP grid is the other sampler: it buys at the first NAV published
+        on or after each chosen day of the month (1, 5, 10, 15, 25). Keeping
+        only Fridays made a CI build buy at the wrong NAV for most SIP dates,
+        so those exact rows are kept too. This is what makes the packed state
+        lossless for the *whole* product, not just the return table.
 
         Rows newer than `keep_daily_days` are kept in full, and schemes with no
         NAV in the last `keep_years` are dropped: they are already excluded from
@@ -236,12 +254,34 @@ class Store:
         # every Friday, including ones inside the daily window: the row a Friday
         # resolves to may itself sit just below the daily cut-off
         fridays = [d for d in range(0, end + 1) if d % 7 == 1]
+        end_date = from_day(end)
+        # calendar-year returns use the last NAV on/before 31 Dec; keep that row
+        year_ends = [to_day(dt.date(y, 12, 31))
+                     for y in range(from_day(0).year, end_date.year + 1)]
+
+        def months_between(start_date):
+            y, m = start_date.year, start_date.month
+            while (y, m) <= (end_date.year, end_date.month):
+                yield y, m
+                y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+
+        def sip_targets(start_date):
+            """The first NAV a SIP on each grid day would buy, per month."""
+            for y, m in months_between(start_date):
+                mlen = (dt.date(y + (m == 12), 1 if m == 12 else m + 1, 1)
+                        - dt.timedelta(days=1)).day
+                for dom in sipmod.DAYS:
+                    yield to_day(dt.date(y, m, min(dom, mlen)))
 
         work = out_path + ".db"
         if os.path.exists(work):
             os.remove(work)
         out = sqlite3.connect(work)
         out.executescript(SCHEMA)
+        already_packed = self.get_meta("state_packed") == "1"
+        flagged = set() if already_packed else self.suspects()
+        asset_of = {r[0]: r[5] for r in self.db.execute(
+            "SELECT code,name,amc,section,category,asset,plan,rgroup,first_day,last_day FROM schemes")}
         keep_schemes = [
             r for r in self.db.execute(
                 "SELECT code,name,amc,section,category,asset,plan,rgroup,first_day,last_day "
@@ -260,14 +300,29 @@ class Store:
         def flush(code, rows):
             if not alive.__contains__(code) or not rows:
                 return
+            # Flag discontinuities while the full daily series is in hand. A
+            # packed store is sparse, so re-detecting there would invent jumps
+            # between samples; only re-check its recent daily window.
+            limit = 0.10 if asset_of.get(code) == "Debt" else 0.50
+            probe = rows if not already_packed else [r for r in rows if r[0] >= daily_cut]
+            if probe and has_discontinuity(probe, limit):
+                flagged.add(code)
             days = [r[0] for r in rows]
             keep_idx = set()
             pos = 0
-            for f in fridays:
+            for f in sorted(set(fridays + year_ends)):
                 while pos < len(days) and days[pos] <= f:
                     pos += 1
                 if pos:
-                    keep_idx.add(pos - 1)          # last row on/before this Friday
+                    keep_idx.add(pos - 1)          # last row on/before this boundary
+            # first row on/after each SIP target, but only when it is still in
+            # that month - that is exactly what pipeline/sip.plan() will buy
+            for target in sip_targets(from_day(days[0])):
+                i = bisect.bisect_left(days, target)
+                if i < len(days):
+                    bd = from_day(days[i])
+                    if (bd.year, bd.month) == (from_day(target).year, from_day(target).month):
+                        keep_idx.add(i)
             for i, (d, n) in enumerate(rows):
                 if d >= daily_cut or i in keep_idx:
                     batch.append((code, d, n))
@@ -286,6 +341,10 @@ class Store:
             out.executemany("INSERT INTO nav VALUES (?,?,?)", batch)
         out.executemany("INSERT INTO meta VALUES (?,?)",
                         self.db.execute("SELECT key,value FROM meta").fetchall())
+        out.execute("INSERT INTO meta(key,value) VALUES ('state_packed','1') "
+                    "ON CONFLICT(key) DO UPDATE SET value='1'")
+        out.executemany("INSERT INTO suspect(code,reason) VALUES (?,?)",
+                        [(c, "non-market NAV discontinuity") for c in sorted(flagged)])
         out.commit()
         out.execute("VACUUM")
         out.commit()

@@ -15,6 +15,13 @@ on:
   schedule:
     - cron: "0 19 * * *"    # 00:30 IST  (primary)
     - cron: "30 22 * * *"   # 04:00 IST  (retry)
+  push:
+    branches: [main]
+    paths:
+      - "pipeline/**"
+      - "tests/**"
+      - "web/**"
+      - ".github/workflows/daily.yml"
   workflow_dispatch:
     inputs:
       full_rebuild:
@@ -54,6 +61,14 @@ jobs:
             echo "no state branch yet — the update step will backfill from scratch"
           fi
 
+      - name: Run regression tests
+        run: |
+          set -euo pipefail
+          for t in tests/test_*.py; do
+            echo "== $t"
+            python "$t"
+          done
+
       - name: Update NAV store
         run: |
           set -euo pipefail
@@ -68,6 +83,21 @@ jobs:
 
       - name: Build static site
         run: python -m pipeline.cli build
+
+      - name: Verify the build is fresh and complete
+        run: |
+          python - <<'PY'
+          import datetime as dt, json, sys
+          meta = json.load(open("dist/data/meta.json"))
+          lookup = json.load(open("dist/data/lookup.json"))
+          as_of = dt.date.fromisoformat(meta["as_of"])
+          age = (dt.date.today() - as_of).days
+          print(f"as_of={as_of} age={age}d schemes={len(lookup)} categories={len(meta['categories'])}")
+          if len(lookup) < 3000 or len(meta["categories"]) < 35:
+              sys.exit("build is unexpectedly small")
+          if age > 10:
+              sys.exit(f"stale build: latest NAV is {age} days old")
+          PY
 
       # Proves the schedule empirically: compare when AMFI last wrote the file with
       # what the build actually picked up. If as_of lags the Last-Modified date for

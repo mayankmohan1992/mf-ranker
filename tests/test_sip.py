@@ -103,6 +103,8 @@ def test_npv_root():
     for (y, m) in S._months(start, end):
         mlen = S._last_day_of_month(y, m)
         i = bisect.bisect_left(days, (dt.date(y, m, min(5, mlen)) - S.EPOCH).days)
+        if i >= len(days):
+            continue                       # target day is after the last NAV (young month)
         bd = days[i]
         b = S.EPOCH + dt.timedelta(days=bd)
         if (b.year, b.month) == (y, m) and bd >= start:

@@ -18,7 +18,7 @@ import sys
 import time
 
 from . import amfi, categories, compute
-from .store import Store, unpack
+from .store import Store, from_day, unpack
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "pipeline", "cache")
@@ -76,15 +76,41 @@ def backfill(years: float = 10.0, workers: int = 6, quiet: bool = False) -> None
     print(f"backfill complete in {time.time()-t0:.0f}s", flush=True)
 
 
-def daily() -> None:
+def daily(repair: bool = True) -> None:
+    """Ingest today's NAVAll, then heal any gap with the history endpoint.
+
+    NAVAll only carries the *latest* NAV per scheme. If a scheduled run is missed
+    (Actions outage, AMFI late publication, laptop asleep), the next run would
+    otherwise skip those dates forever. Re-fetch a short recent window and, when
+    the store is further behind, the whole gap. Both writes are idempotent.
+    """
     st = Store(DB)
     before = st.nav_count()
     text = amfi.fetch_navall()
-    kept = st.ingest(amfi.parse(text))
+    rows = list(amfi.parse(text))
+    latest = max((r["date"] for r in rows), default=None)
+    kept = st.ingest(rows)
+    repaired = 0
+    if latest is not None:
+        latest_day = (latest - dt.date(1970, 1, 1)).days
+        max_day = st.max_day()
+        lo_day = latest_day - 35
+        if max_day is not None:
+            lo_day = min(lo_day, max_day + 1)
+        lo_day = max(0, lo_day)
+        if lo_day <= latest_day and (repair or (max_day is not None and latest_day > max_day)):
+            lo = from_day(lo_day)
+            print(f"daily: history repair {lo} .. {latest}", flush=True)
+            repaired = st.ingest(amfi.parse(amfi.fetch_history(lo, latest)))
+        st.set_meta("latest_nav_date", latest.isoformat())
     st.set_meta("last_navall", dt.datetime.now().isoformat(timespec="seconds"))
     after = st.nav_count()
     st.close()
-    print(f"daily: parsed_rows_kept={kept} nav_rows {before} -> {after}", flush=True)
+    print(
+        f"daily: navall_rows_kept={kept} repair_rows_kept={repaired} "
+        f"nav_rows {before} -> {after}",
+        flush=True,
+    )
 
 
 def build() -> None:
@@ -118,7 +144,9 @@ def main(argv=None) -> int:
     b.add_argument("--years", type=float, default=10.0)
     b.add_argument("--workers", type=int, default=6)
     b.add_argument("--quiet", action="store_true")
-    sub.add_parser("daily")
+    d = sub.add_parser("daily")
+    d.add_argument("--no-repair", action="store_true",
+                   help="skip the recent history re-fetch (faster, but a missed day stays missed)")
     sub.add_parser("build")
     sub.add_parser("state-unpack")
     sub.add_parser("state-pack")
@@ -132,7 +160,7 @@ def main(argv=None) -> int:
     if args.cmd == "backfill":
         backfill(args.years, args.workers, args.quiet)
     elif args.cmd == "daily":
-        daily()
+        daily(repair=not args.no_repair)
     elif args.cmd == "build":
         build()
     elif args.cmd == "state-unpack":

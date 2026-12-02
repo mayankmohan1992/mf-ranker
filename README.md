@@ -111,8 +111,9 @@ crash — it is a plausible-looking wrong number.
 |---|---|
 | **File layout detected by ISIN shape, never by prefix** | `field.startswith("IN")` matched the fund name *"Invesco…"* and silently dropped all 247 Invesco codes from ten years of history |
 | **No scheme sampled past a 45-day staleness cutoff** | dead or merged schemes otherwise rank as flat 0% lines and inflate every peer's denominator |
+| **Single-day NAV discontinuities are excluded** | a new fund's 10 → 1000 pre-launch NAV, a split, or a segregated-portfolio revaluation otherwise becomes impossible alpha and corrupts every peer's rank |
 | **Rank denominators published per observation, not as one scalar** | `3/38` was true only for the latest week; every earlier date lied |
-| **Compaction keeps exactly the rows the sampler selects** | coarser rules drop the Thursday before a market-holiday Friday and shift every historical return |
+| **Compaction keeps exactly the rows both samplers select** | coarser rules drop the Thursday before a market-holiday Friday (shifting returns) or the NAV a SIP would buy on the 1st/15th (shifting XIRR) |
 | **Integer-day weekday math verified against a known date** | 1970-01-01 was a Thursday, so Friday is `day % 7 == 1`, not `4` |
 | **ISIN is the identity** | two codes sharing an ISIN within one plan are the same fund; one ISIN may never span two plans |
 | **Non-retail schemes excluded** | AMFI's "Unclaimed Redemption Plan", "Brokerage I.E.F." and one ULIP carry no ISIN and incomparable NAVs |
@@ -130,16 +131,18 @@ and every control exercised to confirm it changes what it claims to.
 | | |
 |---|---|
 | NAV rows ingested | 7.61 M (10 years, Growth Direct + Regular) |
-| Schemes discovered | 7,766 · published (NAV within 45 days) **3,626** |
+| Schemes discovered | 7,703 · published (NAV within 45 days) **3,599** · 49 discontinuity flags |
 | Categories | 42 canonical, mapped from 103 distinct AMFI section labels |
 | Backfill | 121 monthly AMFI requests, ~4 min single-worker from cache |
 | Daily incremental job | ~70 s end to end (restore → ingest → build → deploy) |
-| State snapshot | 9.0 MB packed from a ~188 MB store |
+| State snapshot | 16.5 MB packed from a ~188 MB store (Fridays + SIP dates + year ends) |
 | Site payload | category JSON 54–637 KB; one scheme's series ~6 KB |
 
 **Compaction is proven lossless, not assumed:** building from the packed state and from the full
-daily store produces byte-identical output across all 42 category files — 0 rank differences,
-0 return differences.
+daily store produces byte-identical output across all 42 category files and all 3,642 series
+files — 0 rank differences, 0 return differences, 0 SIP differences. `tests/test_state.py`
+re-packs a synthetic daily store and requires the SIP grid, calendar years and weekly samples to
+match exactly; the same comparison was run on the real 7.6 M-row store before shipping.
 
 ---
 
@@ -165,6 +168,7 @@ tests/
   test_sip.py    SIP engine vs an independent brute-force implementation
   test_names.py  display-name fixtures + store-wide audit
   test_isin.py   check digits, no shared ISIN, one ISIN never spans two plans
+  test_state.py  packed state must reproduce SIP, calendar-year and weekly samples
 docs/
   ROADMAP.md     feature plan with measured payload costs
 .github/workflows/daily.yml
@@ -215,7 +219,10 @@ Every run logs `run started`, `AMFI file Last-Modified` and `build as_of`, so th
 proves itself: if `as_of` lags the file date for several days, the cron is running too early.
 
 **Self-healing:** if the `state` branch is missing or the database is empty, the same run
-performs the full 10-year backfill before building. There is nothing to do by hand.
+performs the full 10-year backfill before building. Every run also re-fetches the last 35 days
+from AMFI's history endpoint, so one missed day cannot leave a permanent hole. A push to `main`
+that changes `pipeline/`, `web/`, `tests/` or the workflow runs the same job, which means the
+live site updates automatically from the latest NAVAll.txt with no manual deploy.
 
 ---
 
@@ -233,6 +240,21 @@ SEBI, so they are absent rather than approximated.
 therefore unverifiable; they are reported, never silently trusted.
 ▸ Where AMFI keeps a legacy section header (`Income`), schemes are grouped as
 *Other / Unclassified* rather than guessed into a category.
+
+---
+
+## ◆ SIP basket analysis
+
+`analysis/sip_backtest.py` replays a **twice-monthly SIP** (1st and 15th) over every eligible
+Direct Growth scheme, scores return against volatility/drawdown, and searches for a diversified
+5–6 fund basket. It is standard-library only and reads the same NAV store as the site.
+
+```bash
+python3 analysis/sip_backtest.py --days 1 15 --basket-asset growth --objective ratio
+```
+
+Outputs land in `analysis/out/` (`report.md`, `basket.json`, per-window CSVs). This is analysis,
+not investment advice; the report states its window, assumptions and out-of-sample checks.
 
 ---
 

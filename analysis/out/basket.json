@@ -1,0 +1,143 @@
+{
+  "as_of": "2026-12-01",
+  "sip_days": [
+    1,
+    15
+  ],
+  "risk_free": 6.5,
+  "basket_asset": "growth",
+  "weights": {
+    "ICICI Prudential Aggressive Hybrid Fund - Direct Plan - Growth": 0.2791,
+    "Invesco India Mid Cap Fund - Direct Plan - Growth Option": 0.1886,
+    "quant Flexi Cap Fund - Growth Option-Direct Plan": 0.0811,
+    "SBI MULTI ASSET ALLOCATION FUND - DIRECT PLAN - GROWTH": 0.2618,
+    "ICICI Prudential Focused Fund - Direct Plan - Growth": 0.1894
+  },
+  "codes": {
+    "120251": 0.27909510391465625,
+    "120403": 0.1886173872866286,
+    "120843": 0.08107408963409482,
+    "119843": 0.2617754143427903,
+    "120722": 0.18943800482183004
+  },
+  "portfolio": {
+    "xirr": 17.46,
+    "vol": 12.86,
+    "mdd": -20.17,
+    "n_inst": 241,
+    "invested": 241000.0,
+    "value": 599680.18,
+    "abs_pct": 148.83,
+    "ratio": 1.358,
+    "mdd_ratio": 0.866
+  },
+  "top_alternatives": [
+    {
+      "score": 0.9341,
+      "weights": {
+        "quant Small Cap Fund - Growth Option - Direct Plan": 0.0624,
+        "ICICI Prudential Value Fund (erstwhile Value Discovery Fund) - Direct Plan - Growth": 0.2415,
+        "CANARA ROBECO LARGE CAP FUND - DIRECT PLAN - GROWTH OPTION": 0.0982,
+        "ICICI Prudential Aggressive Hybrid Fund - Direct Plan - Growth": 0.2355,
+        "quant Multi Asset Allocation Fund-GROWTH OPTION-Direct Plan": 0.2719,
+        "Edelweiss Mid Cap Fund - Direct Plan - Growth Option": 0.0905
+      },
+      "metrics": {
+        "xirr": 18.58,
+        "vol": 13.82,
+        "mdd": -24.92,
+        "n_inst": 241,
+        "invested": 241000.0,
+        "value": 636945.95,
+        "abs_pct": 164.29,
+        "ratio": 1.344,
+        "mdd_ratio": 0.745
+      }
+    },
+    {
+      "score": 0.9289,
+      "weights": {
+        "quant Aggressive Hybrid Fund-Growth Option-Direct Plan": 0.2841,
+        "Invesco India Mid Cap Fund - Direct Plan - Growth Option": 0.2651,
+        "Motilal Oswal ELSS Tax Saver Fund - Direct Plan - Growth Option": 0.0834,
+        "quant Multi Asset Allocation Fund-GROWTH OPTION-Direct Plan": 0.125,
+        "Parag Parikh Flexi Cap Fund - Direct Plan - Growth": 0.2425
+      },
+      "metrics": {
+        "xirr": 19.2,
+        "vol": 14.45,
+        "mdd": -23.85,
+        "n_inst": 241,
+        "invested": 241000.0,
+        "value": 658748.88,
+        "abs_pct": 173.34,
+        "ratio": 1.329,
+        "mdd_ratio": 0.805
+      }
+    },
+    {
+      "score": 0.9219,
+      "weights": {
+        "SBI MULTI ASSET ALLOCATION FUND - DIRECT PLAN - GROWTH": 0.2543,
+        "Edelweiss Mid Cap Fund - Direct Plan - Growth Option": 0.1033,
+        "quant Small Cap Fund - Growth Option - Direct Plan": 0.2322,
+        "Parag Parikh Flexi Cap Fund - Direct Plan - Growth": 0.1792,
+        "SBI CONTRA FUND - DIRECT PLAN - GROWTH": 0.2311
+      },
+      "metrics": {
+        "xirr": 18.89,
+        "vol": 14.21,
+        "mdd": -24.09,
+        "n_inst": 241,
+        "invested": 241000.0,
+        "value": 647670.1,
+        "abs_pct": 168.74,
+        "ratio": 1.329,
+        "mdd_ratio": 0.784
+      }
+    },
+    {
+      "score": 0.9056,
+      "weights": {
+        "ICICI Prudential Aggressive Hybrid Fund - Direct Plan - Growth": 0.2496,
+        "ICICI Prudential Value Fund (erstwhile Value Discovery Fund) - Direct Plan - Growth": 0.1553,
+        "quant Multi Asset Allocation Fund-GROWTH OPTION-Direct Plan": 0.2925,
+        "quant Multi Cap Fund-GROWTH OPTION-Direct Plan": 0.1451,
+        "ICICI Prudential Focused Fund - Direct Plan - Growth": 0.1576
+      },
+      "metrics": {
+        "xirr": 18.23,
+        "vol": 13.71,
+        "mdd": -24.45,
+        "n_inst": 241,
+        "invested": 241000.0,
+        "value": 625076.49,
+        "abs_pct": 159.37,
+        "ratio": 1.329,
+        "mdd_ratio": 0.745
+      }
+    },
+    {
+      "score": 0.9307,
+      "weights": {
+        "quant Multi Asset Allocation Fund-GROWTH OPTION-Direct Plan": 0.2216,
+        "Parag Parikh Flexi Cap Fund - Direct Plan - Growth": 0.1798,
+        "Invesco India Large Cap Fund - Direct Plan - Growth": 0.1396,
+        "Axis Small Cap Fund - Direct Plan - Growth": 0.2351,
+        "ICICI Prudential Focused Fund - Direct Plan - Growth": 0.153,
+        "quant ELSS Tax Saver Fund - Growth Option - Direct Plan": 0.0708
+      },
+      "metrics": {
+        "xirr": 19.03,
+        "vol": 14.39,
+        "mdd": -25.4,
+        "n_inst": 241,
+        "invested": 241000.0,
+        "value": 652594.42,
+        "abs_pct": 170.79,
+        "ratio": 1.322,
+        "mdd_ratio": 0.749
+      }
+    }
+  ]
+}

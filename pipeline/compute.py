@@ -120,6 +120,21 @@ def _sample(points, grid, max_stale=MAX_STALE):
     return out
 
 
+def has_discontinuity(points, limit: float = 0.5) -> bool:
+    """True when a single-day NAV move is too large to be a market return.
+
+    AMFI history carries three kinds of discontinuity that a plain return calc
+    would turn into fake alpha: a new fund's pre-launch NAV (10 -> 1000), a unit
+    split/consolidation, and a segregated portfolio's revaluation. None are
+    comparable with a normal growth-option series. Debt funds get a tighter
+    limit because a 10% daily move there is already a credit event, not noise.
+    """
+    for (_, a), (_, b) in zip(points, points[1:]):
+        if a and b and (b / a <= 1.0 - limit or b / a >= 1.0 + limit):
+            return True
+    return False
+
+
 def _return_pct(v_now, v_then, days):
     if not v_now or not v_then or v_then <= 0 or days <= 0:
         return None
@@ -197,13 +212,25 @@ def build(store, dist_dir: str) -> dict:
     series = {}
     sip_data = {}
     cy_data = {}
+    # A packed state is sparse: a 50% move between two sampled rows can be
+    # months of ordinary return, not a split. The packer records the real flags
+    # from the full daily series and build trusts them. A full store is checked
+    # directly (and the next pack persists the result).
+    suspect = set(store.suspects())
+    sparse_state = store.get_meta("state_packed") == "1"
     for code, pts in store.series():
         if code not in schemes:
+            continue
+        meta_s = schemes[code]
+        if not sparse_state:
+            limit = 0.10 if meta_s["asset"] == "Debt" else 0.50
+            if has_discontinuity(pts, limit):
+                suspect.add(code)
+        if code in suspect:
             continue
         series[code] = _sample(pts, nav_grid)
         # SIP / calendar years come from the FULL daily series, not the weekly grid:
         # an instalment must buy at the NAV actually published on that date.
-        meta_s = schemes[code]
         if meta_s["last_day"] is not None and meta_s["last_day"] >= end_day - ACTIVE_DAYS:
             plan = sipmod.plan(pts, end_day)
             if plan is not None:
@@ -241,7 +268,7 @@ def build(store, dist_dir: str) -> dict:
     # ---- rank within (category, plan, rank-group) ---------------------------
     groups = {}
     for code, meta in schemes.items():
-        if code not in rets:
+        if code not in rets or code in suspect:
             continue
         key = (meta["category"], meta["plan"], meta["rgroup"] or "")
         groups.setdefault(key, []).append(code)
@@ -286,7 +313,7 @@ def build(store, dist_dir: str) -> dict:
     # thousands of all-null series and pollute the category counts.
     by_cat = {}
     for code, meta in schemes.items():
-        if code not in rets:
+        if code not in rets or code in suspect:
             continue
         if meta["last_day"] is None or meta["last_day"] < end_day - ACTIVE_DAYS:
             continue
@@ -458,6 +485,7 @@ def build(store, dist_dir: str) -> dict:
     return {
         "schemes": len(lookup),
         "isin_duplicates_dropped": len(dropped),
+        "discontinuity_dropped": len(suspect),
         "duplicate_display_names": dup_display,
         "dates": len(dates),
         "categories": len(cat_index),

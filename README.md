@@ -161,7 +161,8 @@ web/
   index.html     single page — no framework, no CDN, no build step
   style.css      measured sticky header (--bar-h), dense tabular layout
   app.js         ranking table, detail modal, hand-rolled canvas charts
-  sip.js         SIP grid rendering
+  sip-engine.js  advanced SIP engine (custom dates, frequency, step-up, lumpsum, goal)
+  sip.js         exact SIP grid + advanced panel rendering
   compare.js     20-scheme comparison view
 tests/
   test_parser.py file-layout fixtures, including the Invesco regression
@@ -169,6 +170,7 @@ tests/
   test_names.py  display-name fixtures + store-wide audit
   test_isin.py   check digits, no shared ISIN, one ISIN never spans two plans
   test_state.py  packed state must reproduce SIP, calendar-year and weekly samples
+  test_sip_engine.js  advanced SIP engine: schedule, step-up, lumpsum, goal seek, XIRR
 docs/
   ROADMAP.md     feature plan with measured payload costs
 .github/workflows/daily.yml
@@ -193,6 +195,8 @@ python3 tests/test_parser.py     # file layouts
 python3 tests/test_sip.py        # XIRR engine
 python3 tests/test_names.py      # display names
 python3 tests/test_isin.py       # identity + plan/category consistency
+python3 tests/test_state.py      # packed state == full store for SIP/ranks/years
+node tests/test_sip_engine.js    # advanced browser SIP engine
 ```
 
 ---
@@ -240,6 +244,21 @@ SEBI, so they are absent rather than approximated.
 therefore unverifiable; they are reported, never silently trusted.
 ▸ Where AMFI keeps a legacy section header (`Income`), schemes are grouped as
 *Other / Unclassified* rather than guessed into a category.
+
+---
+
+## ◆ SIP simulator
+
+The detail modal has two layers:
+
+▸ **Exact grid** — 4 tenures × 5 standard SIP days, precomputed from daily NAVs by
+`pipeline/sip.py`. This is the authoritative number and is the one peer medians use.
+▸ **Advanced SIP** — custom start date, SIP day 1–28, monthly/quarterly/half-yearly/yearly
+frequency, annual step-up, initial lumpsum, goal seek, invested-vs-value chart, yearly table,
+share link and CSV export. It runs in the browser from the weekly NAV series already shipped for
+the chart, so it buys at the first weekly close on/after the chosen date and says so.
+
+No tax, exit load or stamp duty is modelled in either layer.
 
 ---
 

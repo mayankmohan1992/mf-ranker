@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MF Ranker — AMFI NAV rankings</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -183,6 +184,40 @@
         <table class="sipgrid" id="sipGrid"></table>
         <div class="sipresult" id="sipResult">Pick a tenure and day to simulate.</div>
       </div>
+      <details class="sipadv" id="sipAdv">
+        <summary>Advanced SIP <span>custom start date, day, frequency, step-up, lumpsum and goal</span></summary>
+        <div class="sipadv-controls">
+          <label>Start date<input id="sipStartDate" type="date"></label>
+          <label>SIP day<input id="sipDay" type="number" min="1" max="28" step="1" value="5" inputmode="numeric"></label>
+          <label>Frequency
+            <select id="sipFreq">
+              <option value="1">Monthly</option>
+              <option value="3">Quarterly</option>
+              <option value="6">Half-yearly</option>
+              <option value="12">Yearly</option>
+            </select>
+          </label>
+          <label>Step-up % / year<input id="sipStep" type="number" min="0" max="50" step="1" value="0" inputmode="numeric"></label>
+          <label>Initial lumpsum ₹<input id="sipLump" type="number" min="0" step="1000" value="0" inputmode="numeric"></label>
+          <label>Goal corpus ₹<input id="sipGoal" type="number" min="0" step="100000" value="0" inputmode="numeric"></label>
+          <div class="sipadv-actions">
+            <button id="sipCalc" class="primary" type="button">Calculate</button>
+            <button id="sipReset" class="ghost" type="button">Reset</button>
+            <button id="sipShare" class="ghost" type="button">Copy link</button>
+            <button id="sipCsv" class="ghost" type="button">CSV</button>
+          </div>
+        </div>
+        <div id="sipAdvWarn" class="warn small" hidden></div>
+        <div id="sipAdvResult" class="sipadv-result"><span class="muted">Set the schedule and press Calculate.</span></div>
+        <div class="sipadv-chart">
+          <canvas id="sipChart" height="220"></canvas>
+          <div class="sipadv-legend" id="sipChartLegend"></div>
+        </div>
+        <div class="sipadv-tablewrap"><table class="mini" id="sipYears"></table></div>
+        <p class="disclaimer">Advanced mode uses the weekly NAV closes already shipped for the chart, so a custom
+          instalment buys at the first weekly close on/after the chosen date. The grid above stays exact: it is built
+          from daily NAVs for the five standard days. No exit load, stamp duty or tax is modelled.</p>
+      </details>
       <p class="disclaimer">Instalments buy at the first NAV published on or after the chosen day. Growth option
         only; no exit load, stamp duty or tax. XIRR is money-weighted and independent of the amount.</p>
     </section>
@@ -193,6 +228,7 @@
 </div>
 
 <script src="app.js"></script>
+<script src="sip-engine.js"></script>
 <script src="sip.js"></script>
 <script src="compare.js"></script>
 </body>

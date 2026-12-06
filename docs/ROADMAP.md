@@ -69,7 +69,7 @@ Sections marked **[measured]** were verified by prototyping today, not estimated
 
 **Two tiers (this is the design that keeps it cheap).**
 1. **Default — precomputed grid.** Start ∈ {1, 2, 3, 5, 7, 10} years ago × day ∈ {1, 5, 10, 15, 25}, computed at build time. Zero extra network, works for all 3,637 schemes, instant. Covers ~95% of real questions.
-2. **Optional "custom dates" toggle** — fetches a per-scheme daily file lazily **[measured]** ~11 KB gzipped/scheme. Ship this only if the grid feels limiting in practice.
+2. **Advanced mode (shipped)** — custom start date, any day 1–28, monthly/quarterly/half-yearly/yearly frequency, step-up, lumpsum and goal seek, computed in the browser from the weekly NAV series already shipped. Labelled as a weekly-close approximation; the default grid stays exact daily.
 
 **Edge cases that must be handled, not ignored**
 - Fund launched mid-window → start at first available month, state it.
@@ -225,7 +225,7 @@ Every sprint must keep the daily job green: build under ~5 minutes, deployable a
 
 ## 10. Open decisions
 
-1. **Custom-date SIP**: precomputed grid only (cheap, instant) or also ship per-scheme daily files (~+40 MB, exact for any date)?
+1. **Custom-date SIP**: shipped as the weekly-NAV advanced mode (no extra payload). A per-scheme daily file (~+40 MB) would make it exact but is not worth the payload today.
 2. **Compare across categories**: allow with a warning, or restrict to one category?
 3. **Next data source**: TER (ready now, official) or benchmark/index work (bigger, partly blocked)?
 4. **Tax view**: build with dated, editable assumptions or skip?

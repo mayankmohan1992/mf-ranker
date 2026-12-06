@@ -69,6 +69,9 @@ jobs:
             python "$t"
           done
 
+      - name: Run JavaScript SIP engine tests
+        run: node tests/test_sip_engine.js
+
       - name: Update NAV store
         run: |
           set -euo pipefail

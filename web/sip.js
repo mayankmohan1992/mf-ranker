@@ -25,8 +25,9 @@ function renderSip(scheme) {
   const data = s && s._series ? s._series.sip : null;
 
   if (!data) {
-    grid.innerHTML = '<tbody><tr><td class="muted">No SIP data for this scheme.</td></tr></tbody>';
-    $('sipResult').textContent = 'This scheme has too little NAV history to simulate a SIP.';
+    grid.innerHTML = '<tbody><tr><td class="muted">No exact grid data for this scheme.</td></tr></tbody>';
+    $('sipResult').textContent = 'This scheme has too little daily NAV history for the exact grid; try Advanced SIP.';
+    if ($('sipAdv') && $('sipAdv').open) renderAdvancedSip(s);
     return;
   }
 
@@ -366,6 +367,7 @@ function shareAdvancedSip() {
   u.searchParams.set('siplump', $('sipLump').value || '0');
   u.searchParams.set('sipgoal', $('sipGoal').value || '0');
   u.searchParams.set('sipamt', String(sipAmount()));
+  if (SIP_ADV.code) u.searchParams.set('sipfund', SIP_ADV.code);
   const txt = u.toString();
   const done = () => sipToast('SIP link copied');
   if (navigator.clipboard && navigator.clipboard.writeText) {

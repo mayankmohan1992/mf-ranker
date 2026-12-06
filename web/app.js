@@ -90,6 +90,14 @@ async function boot() {
     updateTray();
   }
 
+  // a shared advanced-SIP link should reopen the exact fund, not just its category
+  const sharedFund = q.get('sipfund');
+  if (sharedFund && S.cat && S.cat.schemes.some((s) => s.c === sharedFund)) {
+    S.sel = sharedFund;
+    render();
+    await openDetail(S.cat.schemes.find((s) => s.c === sharedFund));
+  }
+
   win.onchange = () => { S.win = win.value; render(); };
   $('basis').onchange = (e) => {
     S.basis = e.target.value;

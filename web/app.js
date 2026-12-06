@@ -366,7 +366,7 @@ function drawDetail(scheme) {
   const navPts = [];
   for (let i = from; i < dates.length; i++) navPts.push({ label: dates[i], v: ser.nav[i] });
   $('navSpanLabel').textContent = `${dates[from]} → ${dates[dates.length - 1]} · weekly closes`;
-  drawChart($('navChart'), navPts, { color: '#5ac8b0', fill: true, fmt: fmtNav, unit: '₹' });
+  drawChart($('navChart'), navPts, { color: '#e8e8e8', fill: true, fillColor: '232,232,232', fmt: fmtNav, unit: '₹' });
 
   // rank series on the selected basis
   const rDates = S.meta.rank_dates;
@@ -385,7 +385,7 @@ function drawDetail(scheme) {
   $('rankSpanLabel').textContent = `${picked.length} ${S.basis} points · ${currentWindowLabel()} rank`;
   $('rankAxisNote').textContent = ' (rank 1 at top)';
   drawChart($('rankChart'), clean, {
-    color: '#f2b24a', invert: true, minY: bestPossible, maxY: maxRank,
+    color: '#b9b9b9', invert: true, minY: bestPossible, maxY: maxRank,
     fmt: (v) => '#' + Math.round(v), unit: '',
   });
 }
@@ -424,7 +424,7 @@ function drawChart(canvas, points, opts) {
   const W = cssW - pad.l - pad.r, H = cssH - pad.t - pad.b;
   const vals = points.map((p) => p.v).filter((v) => v !== null);
   if (!vals.length) {
-    ctx.fillStyle = '#8b97a8'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#8f8f8f'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('No data for this window', cssW / 2, cssH / 2);
     return;
   }
@@ -446,15 +446,15 @@ function drawChart(canvas, points, opts) {
   for (let i = 0; i <= ticks; i++) {
     const v = yMin + ((yMax - yMin) * i) / ticks;
     const y = yOf(v);
-    ctx.strokeStyle = '#232b36'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad.l, y + 0.5); ctx.lineTo(pad.l + W, y + 0.5); ctx.stroke();
-    ctx.fillStyle = '#8b97a8'; ctx.textAlign = 'right';
+    ctx.fillStyle = '#8f8f8f'; ctx.textAlign = 'right';
     ctx.fillText(opts.fmt ? opts.fmt(v) : v.toFixed(1), pad.l - 6, y);
   }
 
   // x labels
   const nLab = Math.min(5, points.length);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = '#8b97a8';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = '#8f8f8f';
   for (let i = 0; i < nLab; i++) {
     const idx = Math.round((i / Math.max(1, nLab - 1)) * (points.length - 1));
     const lab = points[idx].label || '';
@@ -465,8 +465,9 @@ function drawChart(canvas, points, opts) {
   // area
   if (opts.fill) {
     const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + H);
-    grad.addColorStop(0, 'rgba(90,200,176,.28)');
-    grad.addColorStop(1, 'rgba(90,200,176,0)');
+    const rgb = opts.fillColor || '232,232,232';
+    grad.addColorStop(0, `rgba(${rgb},.18)`);
+    grad.addColorStop(1, `rgba(${rgb},0)`);
     ctx.beginPath();
     let started = false;
     points.forEach((p, i) => {
@@ -510,16 +511,16 @@ function drawChart(canvas, points, opts) {
       drawChart(canvas, c.points, c.opts);
       const ctx2 = canvas.getContext('2d');
       ctx2.save();
-      ctx2.strokeStyle = '#3a4657'; ctx2.setLineDash([3, 3]);
+      ctx2.strokeStyle = '#4a4a4a'; ctx2.setLineDash([3, 3]);
       ctx2.beginPath(); ctx2.moveTo(c.xOf(idx), c.pad.t); ctx2.lineTo(c.xOf(idx), c.pad.t + c.H); ctx2.stroke();
       ctx2.restore();
       const txt = `${p.label}  ${c.opts.fmt ? c.opts.fmt(p.v) : p.v}`;
       ctx2.font = '11px -apple-system,sans-serif';
       const w = ctx2.measureText(txt).width + 12;
       let bx = c.xOf(idx) + 8; if (bx + w > c.cssW) bx = c.xOf(idx) - w - 8;
-      ctx2.fillStyle = '#0b0f14'; ctx2.strokeStyle = '#2b3542';
+      ctx2.fillStyle = '#171717'; ctx2.strokeStyle = '#333333';
       ctx2.beginPath(); ctx2.roundRect(bx, c.pad.t + 4, w, 20, 5); ctx2.fill(); ctx2.stroke();
-      ctx2.fillStyle = '#e8edf4'; ctx2.textAlign = 'left'; ctx2.textBaseline = 'middle';
+      ctx2.fillStyle = '#f5f5f5'; ctx2.textAlign = 'left'; ctx2.textBaseline = 'middle';
       ctx2.fillText(txt, bx + 6, c.pad.t + 14);
     });
   }

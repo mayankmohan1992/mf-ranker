@@ -6,10 +6,10 @@ const CAT_CACHE = {};
 let CMP_ROWS = [];
 const CMP_HIDDEN = new Set();
 
-const PALETTE = ['#4c9aff', '#f2b24a', '#5ad18a', '#e2646c', '#a78bfa', '#38bdf8',
-  '#f472b6', '#facc15', '#34d399', '#fb923c', '#818cf8', '#22d3ee',
-  '#a3e635', '#f87171', '#c084fc', '#2dd4bf', '#fdba74', '#93c5fd',
-  '#fda4af', '#bef264'];
+const PALETTE = ['#e8e8e8', '#9fd8c2', '#a9c7e8', '#e8c99f', '#e8a9a9',
+  '#c9b8e8', '#b9b9b9', '#8f8f8f', '#7ac8ad', '#86b8e0',
+  '#d9b87a', '#d98a8a', '#b8a3dc', '#d4d4d4', '#a3a3a3',
+  '#6d6d6d', '#c7e8dc', '#c7d9e8', '#e8dcc7', '#e8c7c7'];
 
 function catSlug(code) {
   const hit = (S.lookup || []).find((x) => x[0] === code);
@@ -196,7 +196,7 @@ function drawMulti(canvas, lines) {
   const vals = [];
   lines.forEach((l) => l.pts.forEach((p) => { if (p.v !== null) vals.push(p.v); }));
   if (!vals.length) {
-    ctx.fillStyle = '#8b97a8'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#8f8f8f'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('No overlapping data', cssW / 2, cssH / 2);
     return;
   }
@@ -212,13 +212,13 @@ function drawMulti(canvas, lines) {
     const v = yMin + ((yMax - yMin) * t) / 4;
     const y = yOf(v);
     ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
-    ctx.fillStyle = '#8b97a8'; ctx.textAlign = 'right';
+    ctx.fillStyle = '#8f8f8f'; ctx.textAlign = 'right';
     ctx.fillText(Math.round(v).toLocaleString('en-IN'), pad.l - 6, y);
   }
   const step = Math.max(1, Math.floor(n / 5));
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (let i = 0; i < n; i += step) {
-    ctx.fillStyle = '#8b97a8';
+    ctx.fillStyle = '#8f8f8f';
     ctx.fillText(lines[0].pts[i].label.slice(0, 7), xOf(i), cssH - pad.b + 6);
   }
 
@@ -312,7 +312,7 @@ function buildCorrelation(rows, startIdx, endIdx) {
       const c = i === j ? 1 : corr(i, j);
       if (c === null) { h += '<td class="num muted">—</td>'; return; }
       const op = Math.max(0, Math.min(1, Math.abs(c)));
-      h += `<td class="num" style="background:rgba(76,154,255,${(op * 0.55).toFixed(2)})">${c.toFixed(2)}</td>`;
+      h += `<td class="num" style="background:rgba(159,216,194,${(op * 0.55).toFixed(2)})">${c.toFixed(2)}</td>`;
     });
     h += '</tr>';
   });

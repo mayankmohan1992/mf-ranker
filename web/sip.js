@@ -153,6 +153,7 @@ function initSipAdvanced() {
   if (q.get('sipadv') === '1') adv.open = true;
   if (q.get('sipstart')) $('sipStartDate').value = q.get('sipstart');
   if (q.get('sipday')) $('sipDay').value = Math.max(1, Math.min(28, Number(q.get('sipday')) || 5));
+  if (q.get('sipday2')) $('sipDay2').value = Math.max(1, Math.min(28, Number(q.get('sipday2')) || 15));
   if (q.get('sipfreq')) $('sipFreq').value = q.get('sipfreq');
   if (q.get('sipstep')) $('sipStep').value = Number(q.get('sipstep')) || 0;
   if (q.get('siplump')) $('sipLump').value = Number(q.get('siplump')) || 0;
@@ -175,6 +176,11 @@ function initSipAdvanced() {
   };
   $('sipShare').onclick = () => shareAdvancedSip();
   $('sipCsv').onclick = () => downloadAdvancedCsv();
+  const syncSecondDay = () => {
+    $('sipDay2Wrap').hidden = $('sipFreq').value !== '0';
+  };
+  $('sipFreq').addEventListener('change', () => { syncSecondDay(); if (adv.open && S.sel) renderAdvancedSip(S.cat.schemes.find((x) => x.c === S.sel)); });
+  syncSecondDay();
   $('sipAmt').addEventListener('input', () => {
     if (adv.open && S.sel) {
       const s = S.cat && S.cat.schemes.find((x) => x.c === S.sel);
@@ -207,7 +213,8 @@ function advancedOpts(s) {
     end: S.meta.as_of,
     monthly: sipAmount(),
     day: Number($('sipDay').value) || 5,
-    frequency: Number($('sipFreq').value) || 1,
+    day2: Number($('sipDay2').value) || 15,
+    frequency: Number.isFinite(Number($('sipFreq').value)) ? Number($('sipFreq').value) : 1,
     stepUpPct: Number($('sipStep').value) || 0,
     lumpsum: Number($('sipLump').value) || 0,
   };
@@ -249,7 +256,10 @@ function renderAdvancedSip(s) {
   html += '</div>';
 
   html += '<div class="sipadv-lines">';
-  html += `<span>${r.monthly > 0 ? money(r.monthly) : '₹0'} ${['', 'monthly', 'quarterly', 'half-yearly', 'yearly'][[1, 3, 6, 12].indexOf(r.frequency) + 1] || 'monthly'} · day ${r.day} · from ${r.start}</span>`;
+  const freqLabel = r.frequency === 0 ? 'twice monthly'
+    : ({ 1: 'monthly', 3: 'quarterly', 6: 'half-yearly', 12: 'yearly' }[r.frequency] || 'monthly');
+  const daysLabel = r.frequency === 0 ? `days ${r.day} + ${r.day2}` : `day ${r.day}`;
+  html += `<span>${r.monthly > 0 ? money(r.monthly) : '₹0'} ${freqLabel} · ${daysLabel} · from ${r.start}</span>`;
   if (r.stepUpPct > 0) html += `<span>step-up ${r.stepUpPct.toFixed(0)}%/year</span>`;
   if (r.lumpsum > 0) html += `<span>initial lumpsum ${money(r.lumpsum)}</span>`;
   if (lumpEq !== null) {
@@ -362,6 +372,7 @@ function shareAdvancedSip() {
   u.searchParams.set('sipadv', '1');
   u.searchParams.set('sipstart', $('sipStartDate').value || sipDefaultStart());
   u.searchParams.set('sipday', $('sipDay').value || '5');
+  u.searchParams.set('sipday2', $('sipDay2').value || '15');
   u.searchParams.set('sipfreq', $('sipFreq').value || '1');
   u.searchParams.set('sipstep', $('sipStep').value || '0');
   u.searchParams.set('siplump', $('sipLump').value || '0');

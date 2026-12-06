@@ -253,7 +253,7 @@ The detail modal has two layers:
 
 ▸ **Exact grid** — 4 tenures × 5 standard SIP days, precomputed from daily NAVs by
 `pipeline/sip.py`. This is the authoritative number and is the one peer medians use.
-▸ **Advanced SIP** — custom start date, SIP day 1–28, monthly/quarterly/half-yearly/yearly
+▸ **Advanced SIP** — custom start date, SIP day 1–28, monthly/twice-monthly/quarterly/half-yearly/yearly
 frequency, annual step-up, initial lumpsum, goal seek, invested-vs-value chart, yearly table,
 share link and CSV export. It runs in the browser from the weekly NAV series already shipped for
 the chart, so it buys at the first weekly close on/after the chosen date and says so.

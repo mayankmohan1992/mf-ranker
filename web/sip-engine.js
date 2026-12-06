@@ -121,7 +121,8 @@
 
     const monthly = Math.max(0, Number(opts.monthly) || 0);
     const day = Math.max(1, Math.min(28, Number(opts.day) || 1));
-    const frequency = [1, 3, 6, 12].includes(Number(opts.frequency)) ? Number(opts.frequency) : 1;
+    const day2 = Math.max(1, Math.min(28, Number(opts.day2) || 15));
+    const frequency = [0, 1, 3, 6, 12].includes(Number(opts.frequency)) ? Number(opts.frequency) : 1;
     const step = Math.max(0, Number(opts.stepUpPct) || 0) / 100;
     const lumpsum = Math.max(0, Number(opts.lumpsum) || 0);
 
@@ -154,27 +155,28 @@
 
     let monthIndex = 0;
     for (let y = y0, m = m0; y < yEnd || (y === yEnd && m <= mEnd);) {
-      const targetDate = new Date(Date.UTC(y, m, Math.min(day, daysInMonth(y, m))));
-      const targetMs = targetDate.getTime();
-      const isScheduleMonth = monthIndex % frequency === 0;
-      if (isScheduleMonth && targetMs >= startMs && targetMs <= endMs) {
-        const i = firstOnOrAfter(times, targetMs);
-        if (i >= 0) {
+      const isScheduleMonth = frequency === 0 || monthIndex % frequency === 0;
+      if (isScheduleMonth) {
+        const doms = frequency === 0 ? [...new Set([day, day2])] : [day];
+        for (const dom of doms) {
+          const targetDate = new Date(Date.UTC(y, m, Math.min(dom, daysInMonth(y, m))));
+          const targetMs = targetDate.getTime();
+          if (targetMs < startMs || targetMs > endMs) continue;
+          const i = firstOnOrAfter(times, targetMs);
+          if (i < 0) continue;
           const buy = parseISO(dates[i]);
           // Do not silently buy in the next month when this month had no NAV.
-          if (buy.getUTCFullYear() === y && buy.getUTCMonth() === m && navs[i] > 0) {
-            const stepIndex = Math.floor(monthIndex / 12);
-            const amount = monthly * Math.pow(1 + step, stepIndex);
-            if (amount > 0) {
-              units += amount / navs[i];
-              invested += amount;
-              cashflows.push([dayNumber(buy), -amount]);
-              installments.push({
-                date: dates[i], amount, nav: navs[i],
-                units: amount / navs[i], kind: 'sip',
-              });
-            }
-          }
+          if (buy.getUTCFullYear() !== y || buy.getUTCMonth() !== m || !(navs[i] > 0)) continue;
+          const stepIndex = Math.floor(monthIndex / 12);
+          const amount = monthly * Math.pow(1 + step, stepIndex);
+          if (!(amount > 0)) continue;
+          units += amount / navs[i];
+          invested += amount;
+          cashflows.push([dayNumber(buy), -amount]);
+          installments.push({
+            date: dates[i], amount, nav: navs[i],
+            units: amount / navs[i], kind: 'sip',
+          });
         }
       }
 
@@ -237,6 +239,7 @@
       end: iso(end),
       monthly,
       day,
+      day2,
       frequency,
       stepUpPct: step * 100,
       avgCost: units > 0 ? invested / units : null,

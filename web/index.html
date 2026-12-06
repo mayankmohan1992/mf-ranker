@@ -185,18 +185,20 @@
         <div class="sipresult" id="sipResult">Pick a tenure and day to simulate.</div>
       </div>
       <details class="sipadv" id="sipAdv">
-        <summary>Advanced SIP <span>custom start date, day, frequency, step-up, lumpsum and goal</span></summary>
+        <summary>Advanced SIP <span>custom start date, one or two dates a month, frequency, step-up, lumpsum and goal</span></summary>
         <div class="sipadv-controls">
           <label>Start date<input id="sipStartDate" type="date"></label>
           <label>SIP day<input id="sipDay" type="number" min="1" max="28" step="1" value="5" inputmode="numeric"></label>
           <label>Frequency
             <select id="sipFreq">
               <option value="1">Monthly</option>
+              <option value="0">Twice monthly</option>
               <option value="3">Quarterly</option>
               <option value="6">Half-yearly</option>
               <option value="12">Yearly</option>
             </select>
           </label>
+          <label id="sipDay2Wrap" hidden>Second SIP day<input id="sipDay2" type="number" min="1" max="28" step="1" value="15" inputmode="numeric"></label>
           <label>Step-up % / year<input id="sipStep" type="number" min="0" max="50" step="1" value="0" inputmode="numeric"></label>
           <label>Initial lumpsum ₹<input id="sipLump" type="number" min="0" step="1000" value="0" inputmode="numeric"></label>
           <label>Goal corpus ₹<input id="sipGoal" type="number" min="0" step="100000" value="0" inputmode="numeric"></label>

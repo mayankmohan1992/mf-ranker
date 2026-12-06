@@ -32,6 +32,10 @@ assert.ok(Math.abs(m.xirr) < 0.001, 'constant NAV gives 0% XIRR');
 const q = E.simulate({ ...base, frequency: 3 });
 assert.strictEqual(q.n, 8, 'quarterly schedule has 8 instalments');
 
+const twice = E.simulate({ ...base, frequency: 0, day: 1, day2: 15 });
+assert.strictEqual(twice.n, 48, 'twice-monthly schedule has 48 instalments in two years');
+assert.strictEqual(Math.round(twice.invested), 48000);
+
 const step = E.simulate({ ...base, stepUpPct: 10 });
 assert.ok(step.invested > m.invested, 'step-up increases invested');
 assert.ok(step.n === 24);
@@ -49,4 +53,4 @@ assert.ok(r !== null && Math.abs(r * 100 - 10) < 0.2, 'XIRR of 1000 -> 1100 in 1
 const fallback = E.simulate({ ...base, start: '2023-01-01' });
 assert.ok(fallback && fallback.n > 0, 'start before the series buys when NAVs begin');
 
-console.log('OK: SIP engine — monthly, quarterly, step-up, lumpsum, goal seek, XIRR, late start');
+console.log('OK: SIP engine — monthly, twice-monthly, quarterly, step-up, lumpsum, goal seek, XIRR, late start');

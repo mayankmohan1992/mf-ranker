@@ -238,6 +238,7 @@ table.corr td{border:1px solid var(--line);text-align:right}
   gap:10px;padding:12px;border-top:1px solid var(--line)}
 .sipadv-controls label{display:flex;flex-direction:column;gap:4px;font-size:10.5px;
   letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.sipadv-controls label[hidden]{display:none}
 .sipadv-controls input,.sipadv-controls select{background:var(--panel);border:1px solid var(--line);
   color:var(--ink);border-radius:7px;padding:6px 8px;font:inherit;font-size:12.5px;
   font-variant-numeric:tabular-nums;outline:none;min-width:0}

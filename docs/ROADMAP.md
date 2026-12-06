@@ -69,7 +69,7 @@ Sections marked **[measured]** were verified by prototyping today, not estimated
 
 **Two tiers (this is the design that keeps it cheap).**
 1. **Default — precomputed grid.** Start ∈ {1, 2, 3, 5, 7, 10} years ago × day ∈ {1, 5, 10, 15, 25}, computed at build time. Zero extra network, works for all 3,637 schemes, instant. Covers ~95% of real questions.
-2. **Advanced mode (shipped)** — custom start date, any day 1–28, monthly/quarterly/half-yearly/yearly frequency, step-up, lumpsum and goal seek, computed in the browser from the weekly NAV series already shipped. Labelled as a weekly-close approximation; the default grid stays exact daily.
+2. **Advanced mode (shipped)** — custom start date, any day 1–28, monthly/twice-monthly/quarterly/half-yearly/yearly frequency, step-up, lumpsum and goal seek, computed in the browser from the weekly NAV series already shipped. Labelled as a weekly-close approximation; the default grid stays exact daily.
 
 **Edge cases that must be handled, not ignored**
 - Fund launched mid-window → start at first available month, state it.

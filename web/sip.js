@@ -327,7 +327,8 @@ function drawSipChart(canvas, points) {
   let yMin = Math.min(...vals, 0), yMax = Math.max(...vals);
   if (yMin === yMax) { yMin -= 1; yMax += 1; }
   const span = yMax - yMin;
-  yMin -= span * 0.06; yMax += span * 0.08;
+  if (yMin < 0) yMin -= span * 0.06; else yMin = 0;
+  yMax += span * 0.08;
   const xOf = (i) => pad.l + (points.length <= 1 ? W / 2 : (i / (points.length - 1)) * W);
   const yOf = (v) => pad.t + (1 - (v - yMin) / (yMax - yMin)) * H;
 
@@ -335,12 +336,12 @@ function drawSipChart(canvas, points) {
   for (let i = 0; i <= 4; i++) {
     const v = yMin + ((yMax - yMin) * i) / 4;
     const y = yOf(v);
-    ctx.strokeStyle = '#232b36'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad.l, y + 0.5); ctx.lineTo(pad.l + W, y + 0.5); ctx.stroke();
-    ctx.fillStyle = '#8b97a8'; ctx.textAlign = 'right';
+    ctx.fillStyle = '#8f8f8f'; ctx.textAlign = 'right';
     ctx.fillText(shortMoney(v), pad.l - 6, y);
   }
-  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = '#8b97a8';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = '#8f8f8f';
   const nLab = Math.min(5, points.length);
   for (let i = 0; i < nLab; i++) {
     const idx = Math.round((i / Math.max(1, nLab - 1)) * (points.length - 1));
@@ -357,14 +358,14 @@ function drawSipChart(canvas, points) {
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke();
   }
   // invested is a step-like line, value is the portfolio path
-  line('invested', '#f2b24a', 1.4);
-  line('value', '#5ac8b0', 1.9);
+  line('invested', '#8f8f8f', 1.4);
+  line('value', '#e8e8e8', 1.9);
   const li = points.length - 1;
   ctx.beginPath(); ctx.arc(xOf(li), yOf(points[li].value), 2.6, 0, Math.PI * 2);
-  ctx.fillStyle = '#5ac8b0'; ctx.fill();
+  ctx.fillStyle = '#e8e8e8'; ctx.fill();
   const leg = $('sipChartLegend');
-  if (leg) leg.innerHTML = '<span><i style="background:#5ac8b0"></i>portfolio value</span>'
-    + '<span><i style="background:#f2b24a"></i>invested</span>';
+  if (leg) leg.innerHTML = '<span><i style="background:#e8e8e8"></i>portfolio value</span>'
+    + '<span><i style="background:#8f8f8f"></i>invested</span>';
 }
 
 function shareAdvancedSip() {

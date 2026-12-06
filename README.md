@@ -285,6 +285,14 @@ measured payload cost behind each: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
 
+## ◆ Design
+
+The interface material follows **[Solid Glass](https://github.com/deeplethe/solid-glass)** by
+DeepLethe (MIT): neutral smoky panes, a rim of light at the top edge, a hairline all round, and
+depth from thickness rather than gradients. The licence notice is in [`NOTICE.md`](NOTICE.md).
+
+---
+
 ## ◆ Attribution
 
 NAV, plan, option and ISIN data are published by the Association of Mutual Funds in India.

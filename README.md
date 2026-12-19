@@ -130,19 +130,21 @@ and every control exercised to confirm it changes what it claims to.
 
 | | |
 |---|---|
-| NAV rows ingested | 7.61 M (10 years, Growth Direct + Regular) |
-| Schemes discovered | 7,703 · published (NAV within 45 days) **3,599** · 49 discontinuity flags |
-| Categories | 42 canonical, mapped from 103 distinct AMFI section labels |
-| Backfill | 121 monthly AMFI requests, ~4 min single-worker from cache |
-| Daily incremental job | ~70 s end to end (restore → ingest → build → deploy) |
-| State snapshot | 16.5 MB packed from a ~188 MB store (Fridays + SIP dates + year ends) |
-| Site payload | category JSON 54–637 KB; one scheme's series ~6 KB |
+| NAV rows ingested | 5.38 M Growth rows (10 years, Direct + Regular) |
+| Schemes discovered | 4,074 · published (NAV within 45 days) **3,632** · 49 discontinuity flags |
+| Categories | 42 canonical |
+| Backfill | 121 monthly AMFI requests, ~5 min with 10 workers |
+| Daily incremental job | ~23 s ingest + benchmarks; build 47 s |
+| State snapshot | 18.2 MB packed (Fridays + SIP dates + month/year ends + benchmark TRI) |
+| Site payload | category JSON 54–862 KB; one scheme's series ~7 KB; consistency adds **+2.0 MB** total |
+| Consistency payload | max category +148 KB (cap 150 KB), max scheme 395 B (cap 800 B) |
 
 **Compaction is proven lossless, not assumed:** building from the packed state and from the full
-daily store produces byte-identical output across all 42 category files and all 3,642 series
-files — 0 rank differences, 0 return differences, 0 SIP differences. `tests/test_state.py`
-re-packs a synthetic daily store and requires the SIP grid, calendar years and weekly samples to
-match exactly; the same comparison was run on the real 7.6 M-row store before shipping.
+daily store produces byte-identical output across all 42 category files, all 3,632 series
+files and all 25 benchmark files — 0 differences in returns, ranks, SIP, `rt`, `ix` or `rs`.
+`tests/test_state.py` re-packs a synthetic daily store and requires the SIP grid, calendar years,
+weekly samples and benchmark table to match exactly; the full-vs-packed comparison was run on
+the real store before shipping (3,701 JSON files, 0 mismatches).
 
 ---
 
@@ -152,7 +154,9 @@ match exactly; the same comparison was run on the real 7.6 M-row store before sh
 pipeline/
   amfi.py        parser for both AMFI layouts; layout chosen by scoring, not guessing
   store.py       SQLite store, compaction, state pack/unpack
-  compute.py     returns, ranks, per-basis as-of values, SIP medians, publish step
+  compute.py     returns, ranks, trailing values, consistency integration, publish step
+  benchmarks.py  category/index benchmark map, official TRI fetch, proxy resolution
+  consistency.py rolling 1Y–5Y scores, Ulcer, TE/TD, rolling-SIP distribution
   sip.py         SIP grid + XIRR (Newton with a bisection fallback)
   names.py       "Fund - Direct Plan - Growth Option"  →  "Fund D-G"
   categories.py  AMFI section label → SEBI category, benchmark/theme grouping
@@ -169,7 +173,10 @@ tests/
   test_sip.py    SIP engine vs an independent brute-force implementation
   test_names.py  display-name fixtures + store-wide audit
   test_isin.py   check digits, no shared ISIN, one ISIN never spans two plans
-  test_state.py  packed state must reproduce SIP, calendar-year and weekly samples
+  test_state.py  packed state must reproduce SIP, calendar-year, weekly and benchmark data
+  test_rolling.py  synthetic rolling windows, min-n nulls, Ulcer, real brute-force check
+  test_benchmarks.py  map coverage, fallback precedence, TRI parser, proxy pick
+  test_build_consistency.py  built payload size/invariant gates
   test_sip_engine.js  advanced SIP engine: schedule, step-up, lumpsum, goal seek, XIRR
 docs/
   ROADMAP.md     feature plan with measured payload costs
@@ -195,8 +202,12 @@ python3 tests/test_parser.py     # file layouts
 python3 tests/test_sip.py        # XIRR engine
 python3 tests/test_names.py      # display names
 python3 tests/test_isin.py       # identity + plan/category consistency
-python3 tests/test_state.py      # packed state == full store for SIP/ranks/years
+python3 tests/test_state.py      # packed state == full store for SIP/ranks/years/benchmarks
+python3 tests/test_rolling.py    # rolling windows, min-n nulls, real brute-force check
+python3 tests/test_benchmarks.py # map, fallback, TRI parser, proxy pick
 node tests/test_sip_engine.js    # advanced browser SIP engine
+python3 tests/test_build_consistency.py  # after build: payload/invariant gates
+node tests/audit_consistency_ui.js       # optional: Playwright DOM-vs-JSON audit
 ```
 
 ---
@@ -259,6 +270,26 @@ share link and CSV export. It runs in the browser from the weekly NAV series alr
 the chart, so it buys at the first weekly close on/after the chosen date and says so.
 
 No tax, exit load or stamp duty is modelled in either layer.
+
+---
+
+## ◆ Rolling consistency screens
+
+Independent implementation of freefincal-style rolling consistency screens (not affiliated; not
+a rating, star or recommendation). Every mapped equity/hybrid scheme gets a `rt` block; index
+funds get tracking metrics (`ix`); benchmark series live in `data/bench/<key>.json` aligned to the
+weekly Friday grid. Definitions, sources, minimum-sample rules, compact encoding and divergences
+are in [`docs/METHODOLOGY-consistency.md`](docs/METHODOLOGY-consistency.md).
+
+- Weekly windows 1Y–5Y, CAGR on actual days, 7-day resolution, no mean of rolling returns.
+- Consistency, upside, downside (wins/n with denominators), excess return/risk, 13-week Ulcer and
+  3Y/5Y rolling-return quantiles.
+- Index funds: TE/TD and within-group ranks; ETFs wait for an official price series.
+- Benchmark sources: official NiftyIndices TRI in the state `benchmark` table; longest-history
+  Direct index-fund NAV proxy only where an active-category benchmark has no TRI (disclosed).
+- Debt categories are `not_rated_debt` with volatility/drawdown risk facts only.
+- UI: Consistency view with screens, detail section + browser rolling chart, compare table,
+  methodology modal, CSV export and share URLs.
 
 ---
 

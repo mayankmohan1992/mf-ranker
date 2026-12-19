@@ -31,6 +31,7 @@
     <nav id="catNav" class="catnav"></nav>
     <footer class="sidebar-foot">
       <p>Source: <a href="https://www.amfiindia.com/" target="_blank" rel="noopener">AMFI</a> NAVAll.txt + historical NAV report. Categories follow the AMFI / SEBI section headers.</p>
+      <button id="methodBtn" class="ghost" type="button">Rolling consistency methodology</button>
     </footer>
   </aside>
 
@@ -41,6 +42,13 @@
         <div class="seg" id="planSeg">
           <button data-plan="Direct" class="on">Direct</button>
           <button data-plan="Regular">Regular</button>
+        </div>
+      </div>
+      <div class="ctl">
+        <label>View</label>
+        <div class="seg" id="viewSeg">
+          <button data-view="returns" class="on">Returns rank</button>
+          <button data-view="consistency">Consistency</button>
         </div>
       </div>
       <div class="ctl">
@@ -76,12 +84,26 @@
 
     <section class="card" id="rankCard">
       <div class="card-head">
-        <h2 id="catTitle">—</h2>
-        <div class="legend" id="catMeta"></div>
+        <div>
+          <h2 id="catTitle">—</h2>
+          <div class="legend" id="catMeta"></div>
+        </div>
+        <div class="head-actions">
+          <button id="rankCsv" class="ghost" type="button">Export CSV</button>
+          <button id="rankShare" class="ghost" type="button">Copy view link</button>
+        </div>
+      </div>
+      <div class="presets" id="consPresets" hidden>
+        <span class="muted">Screens, not recommendations:</span>
+        <button class="ghost" data-preset="c70" type="button">3Y &amp; 5Y consistency ≥70% and downside ≥70%</button>
+        <button class="ghost" data-preset="x" type="button">Beats benchmark return &amp; risk over 1–5Y</button>
+        <button class="ghost" data-preset="top10" type="button">Index: top-10 by TE in every tenure</button>
+        <button class="ghost" data-preset="clear" type="button">Clear</button>
+        <span class="muted" id="presetNote"></span>
       </div>
       <div class="table-wrap">
         <table id="tbl">
-          <thead>
+          <thead id="tblHead">
             <tr>
               <th class="selcol"><input type="checkbox" id="selAll" title="Select all visible for comparison" aria-label="Select all visible"></th>
               <th class="num">#</th>
@@ -136,6 +158,10 @@
           <figcaption>Return correlation <span class="muted">(weekly, not holdings overlap)</span></figcaption>
           <div class="cmp-scroll"><table class="mini corr" id="cmpCorr"></table></div>
         </figure>
+        <figure class="wide">
+          <figcaption>Rolling consistency <span class="muted">(trailing 1–5Y windows; full series values)</span></figcaption>
+          <div class="cmp-scroll"><table class="mini" id="cmpConsistency"></table></div>
+        </figure>
       </div>
     </section>
 
@@ -174,6 +200,27 @@
         <canvas id="rankChart" height="220"></canvas>
       </figure>
     </div>
+    <section class="consistency" id="consistency">
+      <div class="cons-head">
+        <h3>Rolling consistency</h3>
+        <div class="cons-tools">
+          <span id="consBadge" class="badge muted"></span>
+          <div class="seg" id="consSpanSeg">
+            <button data-cons="3Y" class="on">3Y</button>
+            <button data-cons="5Y">5Y</button>
+          </div>
+        </div>
+      </div>
+      <div id="consBody" class="cons-body"><span class="muted">Loading consistency…</span></div>
+      <figure class="cons-chart">
+        <figcaption>Rolling return: fund vs benchmark <span id="consChartNote" class="muted"></span></figcaption>
+        <canvas id="consChart" height="220"></canvas>
+        <div class="cmp-legend" id="consChartLegend"></div>
+      </figure>
+      <p class="disclaimer">Consistency is a historical description, not a probability of future
+        outperformance. Independent implementation of freefincal-style rolling screens; not affiliated
+        with freefincal; educational only, not investment advice.</p>
+    </section>
     <section class="sipblock">
       <div class="siphead">
         <h3>SIP simulator</h3>
@@ -226,6 +273,22 @@
 
     <p class="disclaimer">Past NAV performance, recomputed from AMFI's own files. Rank 1 = best in the
       ranking group for that window. Windows under a year are absolute returns, a year and longer are CAGR.</p>
+  </div>
+</div>
+
+<div class="modal" id="methodModal" hidden>
+  <div class="modal-backdrop" data-method-close></div>
+  <div class="modal-card method-card" role="dialog" aria-modal="true" aria-labelledby="methodTitle">
+    <div class="card-head">
+      <div class="modal-title">
+        <h2 id="methodTitle">Rolling consistency — methodology</h2>
+        <div class="legend">Independent implementation of freefincal-style screens · official sources only · not investment advice</div>
+      </div>
+      <div class="head-actions">
+        <button class="icon-btn" id="closeMethod" aria-label="Close" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+    <div id="methodBody" class="method-body"></div>
   </div>
 </div>
 

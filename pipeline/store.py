@@ -18,7 +18,7 @@ import sqlite3
 
 from . import amfi, categories
 from . import sip as sipmod
-from .compute import has_discontinuity
+from .compute import has_discontinuity, has_sparse_discontinuity
 
 EPOCH = dt.date(1970, 1, 1)
 STALE_MARGIN = 40   # days of slack so boundary schemes are not dropped by pack()
@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS suspect (
     code TEXT PRIMARY KEY,
     reason TEXT
 );
+
+-- Weekly benchmark levels (official TRI close, or index-fund NAV proxy when a
+-- category benchmark has no official series). Carried in the state archive.
+CREATE TABLE IF NOT EXISTS benchmark (
+    key TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    level REAL NOT NULL,
+    source TEXT NOT NULL,
+    retrieved_at TEXT NOT NULL,
+    PRIMARY KEY (key, day)
+) WITHOUT ROWID;
 """
 
 
@@ -170,6 +181,11 @@ class Store:
         row = cur.fetchone()
         return row[0] if row else None
 
+    def min_day(self) -> int | None:
+        cur = self.db.execute("SELECT min(day) FROM nav")
+        row = cur.fetchone()
+        return row[0] if row else None
+
     def scheme_count(self) -> int:
         return self.db.execute("SELECT count(*) FROM schemes").fetchone()[0]
 
@@ -200,6 +216,41 @@ class Store:
     def suspects(self):
         """Codes whose NAV series contains a non-market discontinuity."""
         return {r[0] for r in self.db.execute("SELECT code FROM suspect")}
+
+    def series_of(self, code: str):
+        """One scheme's daily/kept NAV points, ascending."""
+        return list(self.db.execute(
+            "SELECT day, nav FROM nav WHERE code=? ORDER BY day", (code,)))
+
+    def upsert_benchmark(self, rows) -> None:
+        """rows: (key, day, level, source, retrieved_at)."""
+        self.db.executemany(
+            "INSERT INTO benchmark(key,day,level,source,retrieved_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(key,day) DO UPDATE SET level=excluded.level, "
+            "source=excluded.source, retrieved_at=excluded.retrieved_at",
+            rows,
+        )
+        self.db.commit()
+
+    def benchmark_bounds(self, key: str):
+        row = self.db.execute(
+            "SELECT min(day), max(day), source, retrieved_at FROM benchmark WHERE key=?",
+            (key,),
+        ).fetchone()
+        return row if row and row[0] is not None else None
+
+    def benchmark_points(self, key: str):
+        return list(self.db.execute(
+            "SELECT day, level FROM benchmark WHERE key=? ORDER BY day", (key,)))
+
+    def benchmark_meta(self, key: str):
+        row = self.db.execute(
+            "SELECT source, min(retrieved_at), count(*) FROM benchmark WHERE key=?",
+            (key,),
+        ).fetchone()
+        if not row or not row[2]:
+            return None
+        return {"source": row[0], "retrieved_at": row[1], "rows": row[2]}
 
     def series(self):
         """Yield (code, [ (day, nav), ... ]) ordered by date."""
@@ -258,6 +309,13 @@ class Store:
         # calendar-year returns use the last NAV on/before 31 Dec; keep that row
         year_ends = [to_day(dt.date(y, 12, 31))
                      for y in range(from_day(0).year, end_date.year + 1)]
+        # rolling SIP windows end at a month end; the compacted state has no
+        # daily rows, so keep the last NAV on/before each calendar month end.
+        month_ends = []
+        for y in range(from_day(0).year, end_date.year + 1):
+            for m in range(1, 13):
+                month_ends.append(to_day(dt.date(y, m, (dt.date(y + (m == 12), 1 if m == 12 else m + 1, 1)
+                                                       - dt.timedelta(days=1)).day)))
 
         def months_between(start_date):
             y, m = start_date.year, start_date.month
@@ -279,7 +337,9 @@ class Store:
         out = sqlite3.connect(work)
         out.executescript(SCHEMA)
         already_packed = self.get_meta("state_packed") == "1"
-        flagged = set() if already_packed else self.suspects()
+        # Always carry flags already in the store; an already-packed state also
+        # re-checks its recent daily rows below.
+        flagged = set(self.suspects())
         asset_of = {r[0]: r[5] for r in self.db.execute(
             "SELECT code,name,amc,section,category,asset,plan,rgroup,first_day,last_day FROM schemes")}
         keep_schemes = [
@@ -307,10 +367,12 @@ class Store:
             probe = rows if not already_packed else [r for r in rows if r[0] >= daily_cut]
             if probe and has_discontinuity(probe, limit):
                 flagged.add(code)
+            elif already_packed and has_sparse_discontinuity(rows, 0.50, 10):
+                flagged.add(code)
             days = [r[0] for r in rows]
             keep_idx = set()
             pos = 0
-            for f in sorted(set(fridays + year_ends)):
+            for f in sorted(set(fridays + year_ends + month_ends)):
                 while pos < len(days) and days[pos] <= f:
                     pos += 1
                 if pos:
@@ -345,6 +407,9 @@ class Store:
                     "ON CONFLICT(key) DO UPDATE SET value='1'")
         out.executemany("INSERT INTO suspect(code,reason) VALUES (?,?)",
                         [(c, "non-market NAV discontinuity") for c in sorted(flagged)])
+        out.executemany("INSERT INTO benchmark(key,day,level,source,retrieved_at) "
+                        "VALUES (?,?,?,?,?)",
+                        self.db.execute("SELECT key,day,level,source,retrieved_at FROM benchmark"))
         out.commit()
         out.execute("VACUUM")
         out.commit()

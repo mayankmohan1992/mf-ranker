@@ -50,6 +50,8 @@ def _seed(db_path: str, years: int = 4) -> tuple[list[tuple[int, float]], int]:
     )
     st.db.executemany("INSERT INTO nav VALUES (?,?,?)", [(c, d, n) for c, (d, n) in
                                                         zip(["999999"] * len(pts), pts)])
+    st.db.execute("INSERT INTO benchmark VALUES (?,?,?,?,?)",
+                  ("synthetic_bench", last, 123.45, "official_tri", "2026-01-01T00:00:00Z"))
     st.db.commit()
     st.close()
     return pts, last
@@ -88,7 +90,12 @@ def test_packed_state_keeps_sip_and_rank_samples():
         # 2. weekly "as of" NAV samples used by the charts
         grid = compute._weekly_grid(end, compute.NAV_SERIES_WEEKS)
         assert compute._sample(a, grid) == compute._sample(b, grid)
-        print(f"ok: packed state is SIP- and rank-lossless "
+
+        # 3. benchmark table is carried with the state
+        con = sqlite3.connect(packed)
+        assert con.execute("SELECT key,level,source FROM benchmark").fetchone() == ("synthetic_bench", 123.45, "official_tri")
+        con.close()
+        print(f"ok: packed state is SIP-, rank- and benchmark-lossless "
               f"({len(a)} -> {len(b)} rows, {os.path.getsize(state)/1e6:.2f} MB)")
     finally:
         shutil.rmtree(work, ignore_errors=True)

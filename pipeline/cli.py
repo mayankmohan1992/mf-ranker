@@ -17,7 +17,7 @@ import os
 import sys
 import time
 
-from . import amfi, categories, compute
+from . import amfi, benchmarks, categories, compute
 from .store import Store, from_day, unpack
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -104,6 +104,13 @@ def daily(repair: bool = True) -> None:
             repaired = st.ingest(amfi.parse(amfi.fetch_history(lo, latest)))
         st.set_meta("latest_nav_date", latest.isoformat())
     st.set_meta("last_navall", dt.datetime.now().isoformat(timespec="seconds"))
+    try:
+        b = benchmarks.update_official(st)
+        if b["updated"] or b["failed"]:
+            print(f"daily: benchmarks updated={len(b['updated'])} failed={len(b['failed'])}",
+                  flush=True)
+    except Exception as exc:  # noqa: BLE001 - NAV update must not fail on a benchmark outage
+        print(f"daily: benchmark update skipped: {exc}", flush=True)
     after = st.nav_count()
     st.close()
     print(
@@ -122,6 +129,25 @@ def build() -> None:
         f"{stats['categories']} categories, as_of {stats['as_of']}",
         flush=True,
     )
+    if "payload_added" in stats:
+        print(
+            f"build: consistency payload +{stats['payload_added']/1024:.0f} KB total, "
+            f"max category {stats['payload_max_category']['file']} "
+            f"+{stats['payload_max_category']['bytes']/1024:.0f} KB, "
+            f"max scheme {stats['payload_max_scheme']} B",
+            flush=True,
+        )
+
+
+def update_benchmarks() -> None:
+    st = Store(DB)
+    t0 = time.time()
+    res = benchmarks.update_official(st)
+    st.close()
+    print(f"benchmarks: updated={len(res['updated'])} failed={len(res['failed'])} "
+          f"in {time.time()-t0:.1f}s", flush=True)
+    if res["failed"]:
+        print("benchmarks failed: " + ", ".join(res["failed"]), flush=True)
 
 
 def state_unpack() -> bool:
@@ -148,6 +174,7 @@ def main(argv=None) -> int:
     d.add_argument("--no-repair", action="store_true",
                    help="skip the recent history re-fetch (faster, but a missed day stays missed)")
     sub.add_parser("build")
+    sub.add_parser("benchmarks")
     sub.add_parser("state-unpack")
     sub.add_parser("state-pack")
     a = sub.add_parser("all")
@@ -163,6 +190,8 @@ def main(argv=None) -> int:
         daily(repair=not args.no_repair)
     elif args.cmd == "build":
         build()
+    elif args.cmd == "benchmarks":
+        update_benchmarks()
     elif args.cmd == "state-unpack":
         state_unpack()
     elif args.cmd == "state-pack":

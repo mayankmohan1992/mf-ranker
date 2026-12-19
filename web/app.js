@@ -6,7 +6,9 @@ const S = {
   plan: 'Direct', win: '1Y', basis: 'weekly', dir: 'top', n: 20,
   sort: 'ret', sortDesc: true, span: '1Y', sel: null, search: '',
   series: {}, cmp: [], cmpOpen: false,
+  view: 'returns', preset: null, consSpan: '3Y', lastRows: [],
 };
+const BENCH_CACHE = {};
 
 let VISIBLE = [];
 
@@ -52,7 +54,13 @@ async function boot() {
   if (q.get('dir')) S.dir = q.get('dir');
   if (q.get('plan')) S.plan = q.get('plan');
   if (q.get('n')) S.n = Math.max(1, Math.min(500, Number(q.get('n')) || 20));
+  if (q.get('view') === 'consistency') S.view = 'consistency';
+  if (q.get('preset')) S.preset = q.get('preset');
+  if (q.get('sort')) S.sort = q.get('sort');
+  if (q.get('sortDesc') === '0') S.sortDesc = false;
   $('n').value = S.n;
+  document.querySelectorAll('#viewSeg [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === S.view));
+  if (S.view === 'consistency' && S.sort === 'ret') { S.sort = 'c3'; S.sortDesc = true; }
   win.value = S.win;
   $('basis').value = S.basis;
   $('dir').value = S.dir;
@@ -121,28 +129,61 @@ async function boot() {
     [...$('planSeg').children].forEach((x) => x.classList.toggle('on', x === b));
     S.plan = b.dataset.plan; closeModal(false); render();
   };
+  $('viewSeg').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    [...$('viewSeg').children].forEach((x) => x.classList.toggle('on', x === b));
+    S.view = b.dataset.view;
+    S.preset = null;
+    S.sort = S.view === 'consistency' ? 'c3' : 'ret';
+    S.sortDesc = true;
+    render();
+  };
+  $('consPresets').onclick = (e) => {
+    const b = e.target.closest('button[data-preset]'); if (!b) return;
+    const p = b.dataset.preset;
+    S.preset = p === 'clear' ? null : p;
+    render();
+  };
+  $('rankCsv').onclick = () => rankCsvExport();
+  $('rankShare').onclick = () => shareRankLink();
+  $('methodBtn').onclick = () => openMethod();
+  $('closeMethod').onclick = () => closeMethod();
+  $('methodModal').querySelector('[data-method-close]').onclick = () => closeMethod();
+  $('consSpanSeg').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    [...$('consSpanSeg').children].forEach((x) => x.classList.toggle('on', x === b));
+    S.consSpan = b.dataset.cons;
+    if (S.sel) {
+      const s = S.cat.schemes.find((x) => x.c === S.sel);
+      if (s) drawConsistencyDetail(s);
+    }
+  };
   $('spanSeg').onclick = (e) => {
     const b = e.target.closest('button'); if (!b) return;
     [...$('spanSeg').children].forEach((x) => x.classList.toggle('on', x === b));
     S.span = b.dataset.span; if (S.sel) drawDetail();
   };
-  document.querySelectorAll('th.sortable').forEach((th) => {
-    th.onclick = () => {
-      const key = th.dataset.sort;
-      // name and rank read best-first; return and fund house read biggest-first
-      if (S.sort === key) S.sortDesc = !S.sortDesc;
-      else { S.sort = key; S.sortDesc = !(key === 'name' || key === 'rank'); }
-      render();
-    };
-  });
+  $('tblHead').onclick = (e) => {
+    const th = e.target.closest('th.sortable'); if (!th) return;
+    const key = th.dataset.sort;
+    if (S.sort === key) S.sortDesc = !S.sortDesc;
+    else S.sortDesc = !(key === 'name' || key === 'amc' || key === 'rank');
+    render();
+  };
   window.addEventListener('resize', () => {
     syncTopbarHeight();
-    if (!$('modal').hidden && S.sel) drawDetail();
+    if (!$('modal').hidden && S.sel) {
+      drawDetail();
+      const cur = S.cat && S.cat.schemes.find((x) => x.c === S.sel);
+      if (cur) drawConsistencyDetail(cur);
+    }
   });
   $('closeModal').onclick = () => closeModal();
   $('modal').querySelector('[data-close]').onclick = () => closeModal();
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('modal').hidden) closeModal();
+    if (e.key !== 'Escape') return;
+    if (!$('methodModal').hidden) closeMethod();
+    else if (!$('modal').hidden) closeModal();
   });
 }
 
@@ -171,6 +212,10 @@ async function selectCat(slug) {
   S.slug = slug;
   document.querySelectorAll('.cat-item').forEach((b) => b.classList.toggle('on', b.dataset.slug === slug));
   S.cat = await (await fetch(`data/cat/${slug}.json`)).json();
+  if (S.view === 'consistency' && (S.cat.name === 'Index Fund' || S.cat.name === 'ETF')
+      && !['name', 'amc', 'te3', 'te5', 'td3', 'td5'].includes(S.sort)) {
+    S.sort = 'te3'; S.sortDesc = true;
+  }
   closeModal(false);
   render();
 }
@@ -203,6 +248,11 @@ function deltaOf(s) { return atBasis(s.d[S.win]); }
 function render() {
   syncTopbarHeight();   // cheap re-measure: also self-corrects if a resize event was missed
   if (!S.cat) return;
+  if (S.view === 'consistency') { renderConsistency(); return; }
+  renderReturnsHead();
+  $('tbl').classList.remove('cons');
+  $('consPresets').hidden = true;
+  $('empty').textContent = 'No schemes match.';
   $('catTitle').textContent = S.cat.name;
   const planTotal = S.cat.schemes.filter((s) => s.p === S.plan).length;
   $('catMeta').innerHTML = `${S.cat.asset} · ${planTotal} ${S.plan} growth schemes `
@@ -244,6 +294,7 @@ function render() {
   });
   if (S.sort === 'ret' && S.dir === 'bottom') rows.reverse();
   rows = rows.slice(0, S.n);
+  S.lastRows = rows;
 
   const tb = $('rows');
   tb.innerHTML = '';
@@ -295,7 +346,10 @@ async function loadSeries(code) {
   const nav = raw.v.map((v) => (v === 0 ? null : v));
   const h = {};
   Object.keys(raw.h).forEach((k) => { h[k] = raw.h[k].map((v) => (v === 0 ? null : v)); });
-  S.series[code] = { nav, h, sip: raw.sip || null, cy: raw.cy || {} };
+  S.series[code] = {
+    nav, h, sip: raw.sip || null, cy: raw.cy || {},
+    rt: raw.rt || null, ix: raw.ix || null, rs: raw.rs || null,
+  };
   return S.series[code];
 }
 
@@ -337,7 +391,7 @@ async function openDetail(scheme) {
     $('dStats').innerHTML = '<div class="stat"><div class="lab">error</div><div class="val neg">series unavailable</div></div>';
     return;
   }
-  if (S.sel === s.c) { drawDetail(s); renderSip(s); }
+  if (S.sel === s.c) { drawDetail(s); renderSip(s); renderConsistencyDetail(s); }
 }
 
 function drawDetail(scheme) {
@@ -524,6 +578,484 @@ function drawChart(canvas, points, opts) {
       ctx2.fillText(txt, bx + 6, c.pad.t + 14);
     });
   }
+}
+
+function renderReturnsHead() {
+  $('tblHead').innerHTML = `<tr>
+    <th class="selcol"><input type="checkbox" id="selAll" title="Select all visible for comparison" aria-label="Select all visible"></th>
+    <th class="num">#</th>
+    <th class="sortable" data-sort="name">Scheme</th>
+    <th class="sortable" data-sort="amc">Fund house</th>
+    <th class="num sortable" data-sort="ret" id="thRet">Return</th>
+    <th class="num sortable" data-sort="rank" id="thRank">Rank</th>
+    <th class="num" id="thDelta">Δ</th>
+  </tr>`;
+  bindSelAll();
+}
+function bindSelAll() {
+  const box = $('selAll');
+  if (!box) return;
+  box.onchange = (e) => {
+    if (e.target.checked) {
+      VISIBLE.forEach((c) => { if (S.cmp.length < MAX_CMP && !S.cmp.includes(c)) S.cmp.push(c); });
+    } else {
+      S.cmp = S.cmp.filter((c) => !VISIBLE.includes(c));
+    }
+    updateTray(); render();
+  };
+}
+
+/* ---- rolling consistency helpers --------------------------------------- */
+const RT_TRIM = [0, 2, 4]; // 1Y, 3Y, 5Y positions in u/d/ul
+const Q_TEXT = {
+  no_bench: 'no benchmark series',
+  unmapped_category: 'category not in the benchmark map',
+  not_rated_debt: 'debt screens need credit/maturity data from AMC factsheets',
+  no_price_series: 'no official price series (ETFs are not judged on NAV)',
+  insufficient_windows: 'not enough valid rolling windows',
+  short_sample: 'short sample',
+};
+function qText(q) { return Q_TEXT[q] || q || 'not available'; }
+function rtOf(s) { return (s && s._series && s._series.rt) || (s && s.rt) || null; }
+function ixOf(s) { return (s && s._series && s._series.ix) || (s && s.ix) || null; }
+function rtC(s, idx) { const r = rtOf(s); return r && r.c ? r.c[idx] : null; }
+function rtD(s, idx) { const r = rtOf(s); return r && r.d ? r.d[idx] : null; }
+function rtX(s, idx) { const r = rtOf(s); return r && r.x ? r.x[idx] : null; }
+function rtUlCompact(s) { const r = rtOf(s); return r && Array.isArray(r.ul) && r.ul.length && typeof r.ul[0] === 'number' ? r.ul : null; }
+function rtUlFull(s, idx) { const r = rtOf(s); return r && Array.isArray(r.ul) && r.ul.length === 3 ? r.ul[idx] : null; }
+function ixVal(s, field, idx) { const r = ixOf(s); return r && r[field] ? r[field][idx] : null; }
+function benchLabel(rt) {
+  if (!rt || !rt.bk) return '—';
+  const src = (S.meta.benchmark_sources || {})[rt.bk];
+  return ((src && src.label) || rt.bk).replace(/ TRI$/, '');
+}
+function benchBadge(rt) {
+  if (!rt || !rt.bk) return '<span class="muted">—</span>';
+  const src = (S.meta.benchmark_sources || {})[rt.bk] || {};
+  const code = rt.bs === 'off' ? 'TRI' : (rt.bs === 'prx' ? 'Proxy' : '');
+  const fb = rt.fb ? ' · fallback' : '';
+  const cls = rt.bs === 'off' ? 'tri' : (rt.bs === 'prx' ? 'proxy' : '');
+  const title = src.source === 'index_fund_nav_proxy'
+    ? `index-fund NAV proxy${src.proxy_code ? ' · code ' + src.proxy_code : ''}` : (src.source || '');
+  return `<span class="badge ${cls}" title="${title}">${code}${fb}</span>`;
+}
+function metricCell(m, title = '') {
+  if (m === null || m === undefined) return `<span class="muted" title="${title || 'no score'}">—</span>`;
+  const s = m[0], w = m[1], n = m[2];
+  if (s === null || s === undefined) {
+    return `<span class="muted" title="${title || qText('insufficient_windows')}">—<span class="sub">${w}/${n} windows</span></span>`;
+  }
+  const cls = s >= 70 ? 'pos' : (s < 50 ? 'neg' : '');
+  return `<span class="${cls}">${s.toFixed(1)}%</span><span class="sub">${w}/${n}</span>`;
+}
+function ulCell(u) {
+  if (!u) return '<span class="muted" title="needs 52 weekly Ulcer observations">—</span>';
+  const s = u[0], n = u[1], f = u[2], b = u[3];
+  if (s === null || s === undefined) {
+    return `<span class="muted" title="needs 52 weekly Ulcer observations">—<span class="sub">${n} weeks</span></span>`;
+  }
+  const cls = s >= 60 ? 'pos' : (s < 45 ? 'neg' : '');
+  return `<span class="${cls}">${s.toFixed(1)}%</span><span class="sub">${n}w · UI ${f} vs ${b}</span>`;
+}
+function xCell(x) {
+  if (!x) return '<span class="muted" title="needs 12 monthly pairs">—</span>';
+  return `<span class="${x[0] >= 0 ? 'pos' : 'neg'}">${x[0] >= 0 ? '+' : ''}${x[0].toFixed(2)}</span>`
+    + `<span class="sub">vol ${x[1] >= 0 ? '+' : ''}${x[1].toFixed(2)}pp</span>`;
+}
+function ixCell(ix, field, idx) {
+  if (!ix || ix.q || !ix[field]) return '<span class="muted">—</span>';
+  const v = ix[field][idx];
+  if (v === null || v === undefined) return '<span class="muted">—</span>';
+  const rank = field === 'te' ? ix.rk?.[idx] : ix.rkd?.[idx];
+  return `<span>${v.toFixed(2)}%</span><span class="sub">${rank ? '#' + rank : ''}</span>`;
+}
+
+function renderConsistency() {
+  if (!S.cat) return;
+  const isIndex = S.cat.name === 'Index Fund' || S.cat.name === 'ETF';
+  const isDebt = S.cat.asset === 'Debt';
+  const planTotal = S.cat.schemes.filter((s) => s.p === S.plan).length;
+  $('catTitle').textContent = S.cat.name;
+  $('consPresets').hidden = isDebt;
+  const topBtn = $('consPresets').querySelector('[data-preset="top10"]');
+  if (topBtn) topBtn.hidden = !isIndex;
+  if (S.preset === 'top10' && !isIndex) S.preset = null;
+  $('catMeta').innerHTML = `${S.cat.asset} · ${planTotal} ${S.plan} growth schemes · rolling consistency `
+    + `(benchmark from ${isIndex ? 'tracked index' : 'category map'})`;
+  $('ctxHint').textContent = `Consistency screen · ${S.plan} · 1Y–5Y rolling windows`;
+  $('empty').textContent = 'No schemes match.';
+  if (isDebt) {
+    $('catMeta').innerHTML = `${S.cat.asset} · ${planTotal} ${S.plan} schemes · <b>Not rated</b> — credit-quality/maturity data is not in AMFI; risk facts only`;
+    $('ctxHint').textContent = 'Not rated — risk facts only, no return-consistency score';
+    $('tbl').classList.remove('cons');
+    $('tblHead').innerHTML = `<tr><th class="selcol"><input type="checkbox" id="selAll" title="Select all visible" aria-label="Select all visible"></th>
+      <th class="num">#</th><th class="sortable" data-sort="name">Scheme</th><th class="sortable" data-sort="amc">Fund house</th>
+      <th class="num">Vol 1Y</th><th class="num">Vol 3Y</th><th class="num">Vol 5Y</th><th class="num">Max DD 3Y</th><th class="num">Max DD 5Y</th></tr>`;
+    bindSelAll();
+    let drows = S.cat.schemes.filter((s) => s.p === S.plan);
+    if (S.search) drows = drows.filter((s) => (s.dn || '').toLowerCase().includes(S.search) || s.n.toLowerCase().includes(S.search));
+    drows.sort((a, b) => {
+      if (S.sort === 'name') { const x = a.n.toLowerCase(), y = b.n.toLowerCase(); return x > y ? (S.sortDesc ? -1 : 1) : (x < y ? (S.sortDesc ? 1 : -1) : 0); }
+      if (S.sort === 'amc') { const x = (a.a || '').toLowerCase(), y = (b.a || '').toLowerCase(); return x > y ? (S.sortDesc ? -1 : 1) : (x < y ? (S.sortDesc ? 1 : -1) : 0); }
+      const x = (((a.rt || {}).rf || {}).v || [])[1], y = (((b.rt || {}).rf || {}).v || [])[1];
+      if (x == null) return 1; if (y == null) return -1;
+      return (x > y ? 1 : -1) * (S.sortDesc ? -1 : 1);
+    });
+    drows = drows.slice(0, S.n); S.lastRows = drows; VISIBLE = drows.map((s) => s.c);
+    const tb = $('rows'); tb.innerHTML = '';
+    drows.forEach((s, i) => {
+      const rf = (s.rt || {}).rf || {}; const v = rf.v || [null, null, null], dd = rf.d || [null, null];
+      const tr = document.createElement('tr'); if (S.sel === s.c) tr.className = 'on';
+      const checked = S.cmp.includes(s.c) ? ' checked' : '';
+      tr.innerHTML = `<td class="selcol"><input type="checkbox" data-code="${s.c}"${checked} aria-label="Select for comparison"></td>
+        <td class="num muted">${i + 1}</td><td class="name"><b>${s.dn || s.n}</b>${s.g ? `<span class="tag">${s.g}</span>` : ''}</td>
+        <td class="muted">${s.a || '—'}</td>
+        <td class="num">${v[0] == null ? '—' : v[0].toFixed(2) + '%'}</td><td class="num">${v[1] == null ? '—' : v[1].toFixed(2) + '%'}</td>
+        <td class="num">${v[2] == null ? '—' : v[2].toFixed(2) + '%'}</td>
+        <td class="num neg">${dd[0] == null ? '—' : dd[0].toFixed(2) + '%'}</td><td class="num neg">${dd[1] == null ? '—' : dd[1].toFixed(2) + '%'}</td>`;
+      tr.onclick = () => { S.sel = s.c; render(); openDetail(s); };
+      const cb = tr.querySelector('input[type="checkbox"]'); cb.onclick = (e) => { e.stopPropagation(); toggleCmp(s.c, cb.checked); };
+      tb.appendChild(tr);
+    });
+    const allBox = $('selAll');
+    if (allBox) { allBox.checked = VISIBLE.length > 0 && VISIBLE.every((c) => S.cmp.includes(c)); allBox.indeterminate = !allBox.checked && VISIBLE.some((c) => S.cmp.includes(c)); }
+    $('empty').hidden = drows.length > 0;
+    if (!drows.length) $('empty').textContent = 'No schemes match.';
+    $('presetNote').textContent = '';
+    return;
+  }
+  $('tbl').classList.add('cons');
+  let rows = S.cat.schemes.filter((s) => s.p === S.plan);
+  if (S.search) rows = rows.filter((s) => (s.dn || '').toLowerCase().includes(S.search) || s.n.toLowerCase().includes(S.search));
+  const preset = S.preset;
+  if (preset === 'c70') {
+    rows = rows.filter((s) => {
+      const c3 = rtC(s, 2), c5 = rtC(s, 4);
+      const dd = [rtD(s, 2), rtD(s, 1), rtD(s, 0)].find((x) => x && x[2] >= 30);
+      return c3 && c3[0] !== null && c3[0] >= 70 && c5 && c5[0] !== null && c5[0] >= 70
+        && dd && dd[0] !== null && dd[0] >= 70;
+    });
+  } else if (preset === 'x') {
+    rows = rows.filter((s) => {
+      const r = rtOf(s); if (!r || !r.x) return false;
+      return r.x.every((x) => x && x[0] > 0 && x[1] < 0);
+    });
+  } else if (preset === 'top10') {
+    rows = rows.filter((s) => { const ix = ixOf(s); return ix && ix.top10; });
+  }
+  const pick = (s) => {
+    if (S.sort === 'name') return s.n.toLowerCase();
+    if (S.sort === 'amc') return (s.a || '').toLowerCase();
+    if (isIndex) {
+      const map = { te3: ['te', 2], te5: ['te', 4], td3: ['td', 2], td5: ['td', 4] };
+      const m = map[S.sort]; return m ? ixVal(s, m[0], m[1]) : null;
+    }
+    if (S.sort === 'c3') return (rtC(s, 2) || [])[0];
+    if (S.sort === 'c5') return (rtC(s, 4) || [])[0];
+    if (S.sort === 'd5') return (rtD(s, 2) || [])[0];
+    if (S.sort === 'ul5') return (rtUlCompact(s) || [])[0];
+    return null;
+  };
+  rows.sort((a, b) => {
+    const x = pick(a), y = pick(b);
+    if (x === y) return a.n.localeCompare(b.n);
+    if (x === null || x === undefined) return 1;
+    if (y === null || y === undefined) return -1;
+    return (x > y ? 1 : -1) * (S.sortDesc ? -1 : 1);
+  });
+  rows = rows.slice(0, S.n);
+  S.lastRows = rows;
+
+  const head = isIndex
+    ? `<tr><th class="selcol"><input type="checkbox" id="selAll" title="Select all visible" aria-label="Select all visible"></th>
+       <th class="num">#</th><th class="sortable" data-sort="name">Scheme</th>
+       <th class="sortable" data-sort="amc">Fund house</th><th>Benchmark</th>
+       <th class="num sortable" data-sort="te3">TE 3Y</th><th class="num sortable" data-sort="te5">TE 5Y</th>
+       <th class="num sortable" data-sort="td3">TD 3Y</th><th class="num sortable" data-sort="td5">TD 5Y</th><th>Top-10</th></tr>`
+    : `<tr><th class="selcol"><input type="checkbox" id="selAll" title="Select all visible" aria-label="Select all visible"></th>
+       <th class="num">#</th><th class="sortable" data-sort="name">Scheme</th>
+       <th class="sortable" data-sort="amc">Fund house</th><th>Benchmark</th>
+       <th class="num sortable" data-sort="c3">Consistency 3Y</th><th class="num sortable" data-sort="c5">Consistency 5Y</th>
+       <th class="num sortable" data-sort="d5">Downside 5Y</th><th class="num sortable" data-sort="ul5">Ulcer 5Y</th></tr>`;
+  $('tblHead').innerHTML = head;
+  bindSelAll();
+
+  const tb = $('rows'); tb.innerHTML = '';
+  rows.forEach((s, i) => {
+    const rt = rtOf(s) || {};
+    const ix = ixOf(s);
+    const tr = document.createElement('tr');
+    if (S.sel === s.c) tr.className = 'on';
+    const checked = S.cmp.includes(s.c) ? ' checked' : '';
+    let cells = `<td class="selcol"><input type="checkbox" data-code="${s.c}"${checked} aria-label="Select for comparison"></td>
+      <td class="num muted">${i + 1}</td>
+      <td class="name" title="${s.n.replace(/"/g, '&quot;')}"><b>${s.dn || s.n}</b>${s.g ? `<span class="tag">${s.g}</span>` : ''}</td>
+      <td class="muted">${s.a || '—'}</td>
+      <td>${rt.bk ? `${benchLabel(rt)} ${benchBadge(rt)}` : `<span class="muted" title="${qText(rt.q)}">${qText(rt.q)}</span>`}</td>`;
+    if (isIndex) {
+      cells += `<td class="num">${ixCell(ix, 'te', 2)}</td><td class="num">${ixCell(ix, 'te', 4)}</td>`
+        + `<td class="num">${ixCell(ix, 'td', 2)}</td><td class="num">${ixCell(ix, 'td', 4)}</td>`
+        + `<td>${ix && ix.top10 ? '<span class="badge tri">top-10 all tenures</span>' : (ix && ix.q ? `<span class="muted" title="${qText(ix.q)}">—</span>` : '<span class="muted">—</span>')}</td>`;
+    } else {
+      const ul = rtUlCompact(s);
+      cells += `<td class="num">${metricCell(rtC(s, 2), rt.q ? qText(rt.q) : '')}</td>`
+        + `<td class="num">${metricCell(rtC(s, 4), rt.q ? qText(rt.q) : '')}</td>`
+        + `<td class="num">${metricCell(rtD(s, 2), 'benchmark downside windows')}</td>`
+        + `<td class="num">${ulCell(ul)}</td>`;
+    }
+    tr.innerHTML = cells;
+    tr.onclick = () => { S.sel = s.c; render(); openDetail(s); };
+    const cb = tr.querySelector('input[type="checkbox"]');
+    cb.onclick = (e) => { e.stopPropagation(); toggleCmp(s.c, cb.checked); };
+    tb.appendChild(tr);
+  });
+  VISIBLE = rows.map((s) => s.c);
+  const allBox = $('selAll');
+  if (allBox) {
+    allBox.checked = VISIBLE.length > 0 && VISIBLE.every((c) => S.cmp.includes(c));
+    allBox.indeterminate = !allBox.checked && VISIBLE.some((c) => S.cmp.includes(c));
+  }
+  $('empty').hidden = rows.length > 0;
+  const notes = { c70: '3Y & 5Y consistency ≥70% and downside ≥70% (longest downside denominator with n≥30)', x: 'beat benchmark return and risk over 1–5Y', top10: 'top-10 by TE and TD in every tenure' };
+  $('presetNote').textContent = preset ? `· ${notes[preset] || preset} · ${rows.length} match${rows.length === 1 ? '' : 'es'}` : '';
+}
+
+/* ---- consistency detail ------------------------------------------------- */
+async function loadBench(key) {
+  if (BENCH_CACHE[key]) return BENCH_CACHE[key];
+  const res = await fetch(`data/bench/${key}.json`);
+  if (!res.ok) return null;
+  BENCH_CACHE[key] = await res.json();
+  return BENCH_CACHE[key];
+}
+function fullRt(s) { return (s._series && s._series.rt) || s.rt || null; }
+
+async function renderConsistencyDetail(s) {
+  const box = $('consBody'); const badge = $('consBadge'); const note = $('consChartNote');
+  if (!box) return;
+  const rt = fullRt(s);
+  const ix = ixOf(s);
+  if (badge) { badge.innerHTML = rt && rt.bk ? `${benchLabel(rt)} ${benchBadge(rt)}` : ''; }
+  if (note) note.textContent = '';
+  if (!rt || (!rt.c && rt.q)) {
+    const reason = rt ? rt.q : null;
+    let msg = `<div class="cons-empty"><b>${reason === 'not_rated_debt' ? 'Not rated — ' : ''}</b>${qText(reason || 'no_bench')}.`
+      + (reason === 'no_price_series' ? ' An ETF needs its official price series; NAV is not used for tracking error.' : '')
+      + '</div>';
+    if (rt && rt.rf) {
+      const v = rt.rf.v || [null, null, null], dd = rt.rf.d || [null, null];
+      msg += `<div class="cons-block" style="margin-top:10px"><h4>Risk facts</h4><table class="cons-table"><thead><tr>
+        <th>Vol 1Y</th><th>Vol 3Y</th><th>Vol 5Y</th><th>Max DD 3Y</th><th>Max DD 5Y</th></tr></thead><tbody><tr>
+        <td>${v[0] == null ? '—' : v[0].toFixed(2) + '%'}</td><td>${v[1] == null ? '—' : v[1].toFixed(2) + '%'}</td>
+        <td>${v[2] == null ? '—' : v[2].toFixed(2) + '%'}</td><td>${dd[0] == null ? '—' : dd[0].toFixed(2) + '%'}</td>
+        <td>${dd[1] == null ? '—' : dd[1].toFixed(2) + '%'}</td></tr></tbody></table></div>`;
+    }
+    box.innerHTML = msg;
+    clearConsChart();
+    return;
+  }
+  const rows = (rt.c || []).map((c, idx) => ({ c, idx }));
+  let h = '<div class="cons-grid"><div class="cons-block"><h4>Rolling window consistency (fund vs benchmark)</h4>';
+  h += '<table class="cons-table"><thead><tr><th>Tenure</th><th>Consistency</th><th>Upside</th><th>Downside</th><th>Excess ret / vol</th><th>Ulcer</th></tr></thead><tbody>';
+  for (const { c, idx } of rows) {
+    const t = RT_TRIM.indexOf(idx);
+    const u = t >= 0 && rt.u ? rt.u[t] : null;
+    const d = t >= 0 && rt.d ? rt.d[t] : null;
+    const ul = t >= 0 ? rtUlFull(s, t) : null;
+    const x = rt.x ? rt.x[idx] : null;
+    h += `<tr><td>${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td>`
+      + `<td>${metricCell(c)}</td><td>${t >= 0 ? metricCell(u, 'upside windows') : '<span class="muted">—</span>'}</td>`
+      + `<td>${t >= 0 ? metricCell(d, 'downside windows') : '<span class="muted">—</span>'}</td>`
+      + `<td>${xCell(x)}</td><td>${t >= 0 ? ulCell(ul) : '<span class="muted">—</span>'}</td></tr>`;
+  }
+  h += '</tbody></table>';
+  if (rt.p && (rt.p[0] || rt.p[1])) {
+    const pp = (arr) => arr ? `${arr[0].toFixed(1)} / ${arr[1].toFixed(1)} / ${arr[2].toFixed(1)} (min ${arr[3].toFixed(1)} · max ${arr[4].toFixed(1)})` : '—';
+    h += `<p class="cons-note"><b>Own rolling-return distribution</b> (no mean; p10 / p50 / p90):<br>`
+      + `3Y: ${pp(rt.p[0])} · 5Y: ${pp(rt.p[1])}</p>`;
+  }
+  if (s._series && s._series.rs) {
+    const rsRows = Object.entries(s._series.rs).map(([k, v]) => `${k}: ${v.n ? `n ${v.n}, p10 ${v.p10}, p50 ${v.p50}, p90 ${v.p90}, min ${v.min}, max ${v.max}${v.q ? ' (' + v.q + ')' : ''}` : (v.q || 'no windows')}`);
+    if (rsRows.length) h += `<p class="cons-note"><b>Rolling SIP summary</b> (monthly day 5, quarterly starts, XIRR distribution; no mean):<br>${rsRows.join('<br>')}</p>`;
+  }
+  h += `<p class="cons-note">Consistency = share of valid rolling windows where the fund return &gt; benchmark return. `
+    + `Upside/downside split excludes flat benchmark windows; Ulcer compares 13-week weekly drawdowns. `
+    + `Minimums: 104 windows for consistency/quantiles, 30 for upside/downside, 52 weeks for Ulcer. `
+    + `This is a historical description, not a probability of future outperformance.</p></div>`;
+
+  h += '<div class="cons-block">';
+  if (ix && !ix.q) {
+    h += `<h4>Index tracking${ix.g ? ` · group of ${ix.g}` : ''}${ix.top10 ? ' · top-10 all tenures' : ''}</h4>`;
+    h += '<table class="cons-table"><thead><tr><th>Tenure</th><th>TE</th><th>TD</th><th>TE rank</th><th>TD rank</th></tr></thead><tbody>';
+    for (let idx = 0; idx < 5; idx++) {
+      h += `<tr><td>${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td><td>${ix.te[idx] === null ? '—' : ix.te[idx].toFixed(2) + '%'}</td>`
+        + `<td>${ix.td[idx] === null ? '—' : (ix.td[idx] >= 0 ? '+' : '') + ix.td[idx].toFixed(2) + '%'}</td>`
+        + `<td>${ix.rk && ix.rk[idx] ? '#' + ix.rk[idx] : '—'}</td><td>${ix.rkd && ix.rkd[idx] ? '#' + ix.rkd[idx] : '—'}</td></tr>`;
+    }
+    h += `</tbody></table><p class="cons-note">TE = stdev of monthly fund-minus-index returns × √12; `
+      + `TD = fund CAGR − index CAGR. Source: ${ix.src === 'tri' ? 'official TRI' : 'index-fund NAV'}. `
+      + `Lower TE/TD rank is better; a positive TD is a red flag.</p>`;
+  } else {
+    h += `<h4>Index tracking</h4><p class="cons-note">${ix ? qText(ix.q) : 'Not an index fund.'}</p>`;
+  }
+  h += '</div></div>';
+  box.innerHTML = h;
+  await drawConsistencyDetail(s);
+}
+
+function clearConsChart() {
+  const c = $('consChart'); if (c) { const ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); }
+  const leg = $('consChartLegend'); if (leg) leg.innerHTML = '';
+}
+
+async function drawConsistencyDetail(s) {
+  const rt = fullRt(s); const note = $('consChartNote'); const leg = $('consChartLegend');
+  if (!rt || !rt.bk || !s._series || !s._series.nav) { clearConsChart(); return; }
+  const bench = await loadBench(rt.bk);
+  if (!bench) { clearConsChart(); if (note) note.textContent = 'benchmark series unavailable'; return; }
+  if (S.sel !== s.c) return;
+  const dates = S.meta.dates;
+  const years = S.consSpan === '5Y' ? 5 : 3;
+  const nav = s._series.nav; const blevels = bench.levels;
+  const times = dates.map((d) => Date.parse(d + 'T00:00:00Z') / 86400000);
+  const pref = [0];
+  for (let i = 0; i < nav.length; i++) pref[i + 1] = pref[i] + (nav[i] === null || nav[i] === undefined ? 1 : 0);
+  const ptsF = [], ptsB = []; const spreads = [];
+  for (let i = 0; i < times.length; i++) {
+    const j = upperBound(times, times[i] - Math.round(365.25 * years)) - 1;
+    if (j < 0 || nav[i] == null || nav[j] == null || blevels[i] == null || blevels[j] == null) continue;
+    if (pref[i + 1] - pref[j] !== 0 || times[i] - times[j] <= 0) continue;
+    const days = times[i] - times[j];
+    const rf = (Math.pow(nav[i] / nav[j], 365.25 / days) - 1) * 100;
+    const rb = (Math.pow(blevels[i] / blevels[j], 365.25 / days) - 1) * 100;
+    ptsF.push({ label: dates[i], v: rf }); ptsB.push({ label: dates[i], v: rb }); spreads.push(rf - rb);
+  }
+  if (!ptsF.length) { clearConsChart(); if (note) note.textContent = 'not enough overlapping weekly history'; return; }
+  drawMulti($('consChart'), [
+    { name: 'Fund', color: '#e8e8e8', pts: ptsF },
+    { name: 'Benchmark', color: '#9fd8c2', pts: ptsB },
+  ]);
+  const above = spreads.filter((x) => x > 0).length;
+  const mn = Math.min(...spreads), mx = Math.max(...spreads);
+  if (note) note.textContent = `${years}Y rolling · ${ptsF.length} windows · fund above benchmark ${(100 * above / ptsF.length).toFixed(1)}% · spread ${mn.toFixed(2)} to +${mx.toFixed(2)} pp`;
+  if (leg) leg.innerHTML = '<span><i style="background:#e8e8e8"></i>fund</span><span><i style="background:#9fd8c2"></i>benchmark</span>';
+}
+
+function upperBound(arr, target) {
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid] <= target) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+/* ---- share / CSV for the category view --------------------------------- */
+function shareRankLink() {
+  const p = new URLSearchParams();
+  p.set('cat', S.slug); p.set('plan', S.plan); p.set('win', S.win); p.set('basis', S.basis);
+  p.set('dir', S.dir); p.set('n', String(S.n)); p.set('view', S.view);
+  if (S.preset) p.set('preset', S.preset);
+  if (S.sort) p.set('sort', S.sort);
+  if (!S.sortDesc) p.set('sortDesc', '0');
+  if (S.search) p.set('q', S.search);
+  const url = location.origin + location.pathname + '?' + p.toString();
+  copyText(url);
+  return url;
+}
+
+function rankCsvExport() {
+  const rows = S.lastRows || [];
+  const isIndex = S.cat.name === 'Index Fund' || S.cat.name === 'ETF';
+  let head, lines = [];
+  if (S.view === 'consistency' && S.cat.asset === 'Debt') {
+    head = ['Scheme', 'Fund house', 'Plan', 'Vol 1Y', 'Vol 3Y', 'Vol 5Y', 'Max DD 3Y', 'Max DD 5Y', 'Reason'];
+    lines.push(head.join(','));
+    rows.forEach((s) => {
+      const rf = (s.rt || {}).rf || {}; const v = rf.v || [null, null, null], dd = rf.d || [null, null];
+      lines.push([s.n, s.a || '', s.p, v[0] ?? '', v[1] ?? '', v[2] ?? '', dd[0] ?? '', dd[1] ?? '', (s.rt || {}).q || '']
+        .map((x) => `"${String(x).replace(/"/g, '""')}"`).join(','));
+    });
+  } else if (S.view === 'consistency') {
+    head = ['Scheme', 'Fund house', 'Plan', 'Benchmark', 'Source', 'Consistency 3Y', 'Consistency 3Y wins', 'Consistency 3Y n',
+      'Consistency 5Y', 'Consistency 5Y wins', 'Consistency 5Y n', 'Downside 5Y', 'Downside 5Y wins', 'Downside 5Y n',
+      'Ulcer 5Y', 'Ulcer 5Y n', 'TE 3Y', 'TE 5Y', 'TD 3Y', 'TD 5Y', 'Top-10', 'Reason'];
+    lines.push(head.join(','));
+    rows.forEach((s) => {
+      const rt = rtOf(s) || {}; const ix = ixOf(s) || {};
+      const c3 = rtC(s, 2) || [null, '', ''], c5 = rtC(s, 4) || [null, '', ''], d5 = rtD(s, 2) || [null, '', ''];
+      const ul = rtUlCompact(s) || [null, '', ''];
+      const vals = [s.n, s.a || '', s.p, benchLabel(rt), rt.bs || '', c3[0] ?? '', c3[1] ?? '', c3[2] ?? '',
+        c5[0] ?? '', c5[1] ?? '', c5[2] ?? '', d5[0] ?? '', d5[1] ?? '', d5[2] ?? '', ul[0] ?? '', ul[1] ?? '',
+        ixVal(s, 'te', 2) ?? '', ixVal(s, 'te', 4) ?? '', ixVal(s, 'td', 2) ?? '', ixVal(s, 'td', 4) ?? '',
+        ix && ix.top10 ? 'true' : '', rt.q || ''];
+      lines.push(vals.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
+    });
+  } else {
+    head = ['Scheme', 'Fund house', 'Plan', 'Category', 'Window', 'Return %', 'Rank', 'Rank denominator', 'Basis'];
+    lines.push(head.join(','));
+    rows.forEach((s) => {
+      lines.push([s.n, s.a || '', s.p, S.cat.name, S.win, s.r[S.win] ?? '', rankOf(s) ?? '', totalOf(s) ?? '', S.basis]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
+    });
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `mf-${S.view}-${S.slug || 'category'}-${S.meta.as_of}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (typeof toast === 'function') toast('CSV exported');
+}
+
+/* ---- methodology modal -------------------------------------------------- */
+function openMethod() {
+  renderMethodology();
+  $('methodModal').hidden = false;
+  document.body.classList.add('modal-open');
+}
+function closeMethod() {
+  const m = $('methodModal'); if (m && !m.hidden) m.hidden = true;
+  if ($('modal').hidden) document.body.classList.remove('modal-open');
+}
+function renderMethodology() {
+  const m = S.meta.methodology || {};
+  const src = S.meta.benchmark_sources || {};
+  const labels = m.benchmark_labels || {};
+  const label = (k) => (src[k] && src[k].label) || labels[k] || (k || '—');
+  let h = '<h3>What is published</h3><p>For every mapped equity/hybrid scheme, rolling weekly windows of 1Y–5Y compare the fund with its category benchmark. '
+    + 'Scores are <b>wins / valid windows</b>, with the denominator published; they are not a rating, star or recommendation.</p>'
+    + '<ul><li><b>Consistency:</b> share of windows where fund return &gt; benchmark return. Requires ≥104 valid weekly windows.</li>'
+    + '<li><b>Upside / downside:</b> the same comparison restricted to benchmark-up / benchmark-down windows; flat windows are excluded. Each requires ≥30 qualifying windows.</li>'
+    + '<li><b>Excess return / risk:</b> trailing CAGR difference and monthly-volatility difference over 1Y–5Y; at least 12 monthly pairs.</li>'
+    + '<li><b>Ulcer:</b> 13-week rolling weekly Ulcer Index compared with the benchmark; share of weeks with a lower Ulcer. Requires ≥52 weeks.</li>'
+    + '<li><b>Rolling-return distribution:</b> p10/p50/p90/min/max only — never a mean.</li>'
+    + '<li><b>Index tracking:</b> TE (monthly tracking-error stdev × √12) and TD (fund CAGR − index CAGR), ranked within the tracked-index group. ETFs need a price series and are not judged on NAV.</li></ul>';
+  h += `<h3>Thresholds (display guidance only)</h3><p>Consistency good ≥ ${m.thresholds?.rc_good ?? 70}% · starting point ${m.thresholds?.rc_min ?? 60}% · downside good ≥ ${m.thresholds?.dn_good ?? 70}%. Guidance, not a score.</p>`;
+  h += '<h3>Benchmark map</h3><table><thead><tr><th>Category</th><th>Primary</th><th>Fallback / alternates</th></tr></thead><tbody>';
+  Object.entries(m.benchmark_map || {}).forEach(([cat, v]) => {
+    const seen = new Set();
+    const alt = [v.fallback ? `fallback: ${label(v.fallback)}` : '',
+      ...(v.alternates || []).filter((k) => k !== v.fallback).map(label)]
+      .filter((x) => x && !seen.has(x) && seen.add(x)).join('; ');
+    h += `<tr><td>${cat}</td><td>${label(v.primary)}</td><td>${alt || '—'}</td></tr>`;
+  });
+  h += '</tbody></table><p>Index funds/ETFs use the tracked index parsed from the scheme name (`rgroup`), with no category fallback. '
+    + 'Unrecognised tracked indices get <code>no_bench</code>. The complete index-group map is in <code>data/meta.json</code>.</p>';
+  h += '<h3>Benchmark sources in this build</h3><table><thead><tr><th>Key</th><th>Label</th><th>Source</th><th>Proxy code</th><th>Rows</th></tr></thead><tbody>';
+  Object.entries(src).forEach(([k, v]) => {
+    h += `<tr><td><code>${k}</code></td><td>${v.label}</td><td>${v.source}${v.source === 'index_fund_nav_proxy' ? ' (disclosed proxy)' : ''}</td>`
+      + `<td>${v.proxy_code || '—'}</td><td>${v.rows ?? v.levels ?? ''}</td></tr>`;
+  });
+  h += '</tbody></table>';
+  h += '<h3>Where this differs from the source</h3><ul>'
+    + '<li>Weekly Friday grid (actual elapsed days) instead of daily NAVs; the compacted state keeps Friday/SIP/year-end rows only.</li>'
+    + '<li>Ulcer is 13-week rolling on weekly values, not the source’s daily 90-day basis.</li>'
+    + '<li>Monthly TE/excess-risk uses the last weekly-grid observation in each calendar month (state has no daily month-ends).</li>'
+    + '<li>Rolling SIP summary starts quarterly on day 5 and is published as a distribution only; n &lt; 36 is marked short_sample.</li>'
+    + '<li>No debt credit-quality/maturity screens: AMFI does not publish AMC factsheets; debt categories are <code>not_rated_debt</code>.</li>'
+    + '<li>Aggressive Hybrid uses its planned Nifty 100 TRI fallback because CRISIL Hybrid 65:35 is not available from the NiftyIndices TRI endpoint; flagged <code>fb</code>.</li>'
+    + '<li>ETFs wait for an official price series; no NAV-based tracking error.</li>'
+    + '<li>Data begins December 2016; 7Y history arrives only when the grid allows.</li></ul>';
+  h += '<h3>Disclaimers</h3><ul>' + (m.disclaimers || []).map((d) => `<li>${d}</li>`).join('') + '</ul>';
+  h += '<p class="cons-note">Independent implementation of freefincal-style rolling screens; not affiliated with or endorsed by freefincal. Educational analytics only.</p>';
+  $('methodBody').innerHTML = h;
 }
 
 boot().catch((e) => {

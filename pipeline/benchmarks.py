@@ -134,6 +134,20 @@ def index_key_for_group(group: str | None):
     return INDEX_GROUP_BENCH.get((group or "").strip().lower())
 
 
+def normalize_index_name(name: str | None):
+    """Normalise an AMFI/NSE benchmark label to our benchmark key (or None).
+
+    For the later AMFI benchmark-name ingestion path: strips the common
+    "TRI", "Total Return Index", "Index" words and punctuation before the
+    exact group lookup. Never guesses a different index.
+    """
+    import re
+    n = (name or "").strip().lower()
+    n = re.sub(r"\b(total\s+returns?\s+index|tri|index\s+fund|index|returns?)\b", " ", n)
+    n = re.sub(r"[^a-z0-9]+", " ", n).strip()
+    return INDEX_GROUP_BENCH.get(n)
+
+
 def resolve_scheme(meta: dict):
     """Return (benchmark_key, fallback_flag) for a scheme.
 

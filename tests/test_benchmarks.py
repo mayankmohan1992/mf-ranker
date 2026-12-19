@@ -58,6 +58,15 @@ def test_required_keys_includes_fallback():
     print("PASS required keys include Aggressive Hybrid's planned Nifty 100 fallback")
 
 
+def test_official_benchmark_name_normalisation():
+    assert B.normalize_index_name("NIFTY 50 TRI") == "nifty50"
+    assert B.normalize_index_name("Nifty Midcap 150 Total Return Index") == "nifty_midcap150"
+    assert B.normalize_index_name("NIFTY LARGEMIDCAP 250") == "nifty_largemidcap250"
+    assert B.normalize_index_name("S&P 500 TRI") is None
+    assert B.normalize_index_name("Unrecognised Index") is None
+    print("PASS official benchmark-name normalisation fixtures")
+
+
 def test_tri_payload_parser():
     data = {"data": [
         {"TRIDate": "01 Dec 2026", "Total Returns Index": "39376.92"},
@@ -104,6 +113,7 @@ if __name__ == "__main__":
     test_map_covers_intended_categories()
     test_resolution_precedence_and_fallback()
     test_required_keys_includes_fallback()
+    test_official_benchmark_name_normalisation()
     test_tri_payload_parser()
     test_proxy_is_longest_history()
     print("\nOK")

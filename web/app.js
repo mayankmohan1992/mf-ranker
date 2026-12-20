@@ -67,6 +67,16 @@ async function boot() {
   [...$('planSeg').children].forEach((b) => b.classList.toggle('on', b.dataset.plan === S.plan));
 
   buildCatNav();
+  const catToggle = $('catToggle');
+  if (catToggle) {
+    catToggle.onclick = () => {
+      const browse = $('sidebarBrowse');
+      const open = !browse.classList.contains('open');
+      browse.classList.toggle('open', open);
+      catToggle.setAttribute('aria-expanded', String(open));
+      if (open) $('search').focus({ preventScroll: true });
+    };
+  }
   const preferred = S.meta.categories.find((c) => c.slug === 'large-cap-fund')
     || S.meta.categories.slice().sort((a, b) => b.count - a.count)[0];
   if (q.get('cat') && S.meta.categories.some((c) => c.slug === q.get('cat'))) {
@@ -207,11 +217,19 @@ function buildCatNav() {
   });
 }
 
+function closeCatBrowse() {
+  const browse = $('sidebarBrowse'); const toggle = $('catToggle');
+  if (browse) browse.classList.remove('open');
+  if (toggle) toggle.setAttribute('aria-expanded', 'false');
+}
+
 async function selectCat(slug) {
+  closeCatBrowse();
   if (S.slug === slug) return;
   S.slug = slug;
   document.querySelectorAll('.cat-item').forEach((b) => b.classList.toggle('on', b.dataset.slug === slug));
   S.cat = await (await fetch(`data/cat/${slug}.json`)).json();
+  if ($('catToggleName')) $('catToggleName').textContent = S.cat.name;
   if (S.view === 'consistency' && (S.cat.name === 'Index Fund' || S.cat.name === 'ETF')
       && !['name', 'amc', 'te3', 'te5', 'td3', 'td5'].includes(S.sort)) {
     S.sort = 'te3'; S.sortDesc = true;
@@ -383,6 +401,8 @@ async function openDetail(scheme) {
   const s = scheme || S.cat.schemes.find((x) => x.c === S.sel);
   if (!s) return;
   openModal();
+  const card = document.querySelector('#modal .modal-card');
+  if (card) card.scrollTop = 0;
   openDetailMeta(s);
   $('dStats').innerHTML = '<div class="stat"><div class="lab">loading</div><div class="val muted">…</div></div>';
   try {
@@ -513,7 +533,9 @@ function drawChart(canvas, points, opts) {
     const idx = Math.round((i / Math.max(1, nLab - 1)) * (points.length - 1));
     const lab = points[idx].label || '';
     const short = lab.length > 7 ? lab.slice(2) : lab;
-    ctx.fillText(short, xOf(idx), pad.t + H + 5);
+    const tw = ctx.measureText(short).width;
+    const tx = Math.max(tw / 2 + 2, Math.min(cssW - tw / 2 - 2, xOf(idx)));
+    ctx.fillText(short, tx, pad.t + H + 5);
   }
 
   // area
@@ -835,7 +857,13 @@ async function renderConsistencyDetail(s) {
   if (!box) return;
   const rt = fullRt(s);
   const ix = ixOf(s);
-  if (badge) { badge.innerHTML = rt && rt.bk ? `${benchLabel(rt)} ${benchBadge(rt)}` : ''; }
+  const hasMetric = !!(rt && rt.c);
+  const tools = document.querySelector('#consistency .cons-tools');
+  if (tools) tools.hidden = !hasMetric;
+  if (badge) {
+    badge.hidden = !hasMetric;
+    badge.innerHTML = hasMetric && rt.bk ? `${benchLabel(rt)} ${benchBadge(rt)}` : '';
+  }
   if (note) note.textContent = '';
   if (!rt || (!rt.c && rt.q)) {
     const reason = rt ? rt.q : null;
@@ -844,11 +872,11 @@ async function renderConsistencyDetail(s) {
       + '</div>';
     if (rt && rt.rf) {
       const v = rt.rf.v || [null, null, null], dd = rt.rf.d || [null, null];
-      msg += `<div class="cons-block" style="margin-top:10px"><h4>Risk facts</h4><table class="cons-table"><thead><tr>
+      msg += `<div class="cons-block" style="margin-top:10px"><h4>Risk facts</h4><div class="cons-scroll"><table class="cons-table stack facts"><thead><tr>
         <th>Vol 1Y</th><th>Vol 3Y</th><th>Vol 5Y</th><th>Max DD 3Y</th><th>Max DD 5Y</th></tr></thead><tbody><tr>
-        <td>${v[0] == null ? '—' : v[0].toFixed(2) + '%'}</td><td>${v[1] == null ? '—' : v[1].toFixed(2) + '%'}</td>
-        <td>${v[2] == null ? '—' : v[2].toFixed(2) + '%'}</td><td>${dd[0] == null ? '—' : dd[0].toFixed(2) + '%'}</td>
-        <td>${dd[1] == null ? '—' : dd[1].toFixed(2) + '%'}</td></tr></tbody></table></div>`;
+        <td data-label="Vol 1Y">${v[0] == null ? '—' : v[0].toFixed(2) + '%'}</td><td data-label="Vol 3Y">${v[1] == null ? '—' : v[1].toFixed(2) + '%'}</td>
+        <td data-label="Vol 5Y">${v[2] == null ? '—' : v[2].toFixed(2) + '%'}</td><td data-label="Max DD 3Y">${dd[0] == null ? '—' : dd[0].toFixed(2) + '%'}</td>
+        <td data-label="Max DD 5Y">${dd[1] == null ? '—' : dd[1].toFixed(2) + '%'}</td></tr></tbody></table></div></div>`;
     }
     box.innerHTML = msg;
     clearConsChart();
@@ -856,19 +884,19 @@ async function renderConsistencyDetail(s) {
   }
   const rows = (rt.c || []).map((c, idx) => ({ c, idx }));
   let h = '<div class="cons-grid"><div class="cons-block"><h4>Rolling window consistency (fund vs benchmark)</h4>';
-  h += '<table class="cons-table"><thead><tr><th>Tenure</th><th>Consistency</th><th>Upside</th><th>Downside</th><th>Excess ret / vol</th><th>Ulcer</th></tr></thead><tbody>';
+  h += '<div class="cons-scroll"><table class="cons-table stack"><thead><tr><th>Tenure</th><th>Consistency</th><th>Upside</th><th>Downside</th><th>Excess ret / vol</th><th>Ulcer</th></tr></thead><tbody>';
   for (const { c, idx } of rows) {
     const t = RT_TRIM.indexOf(idx);
     const u = t >= 0 && rt.u ? rt.u[t] : null;
     const d = t >= 0 && rt.d ? rt.d[t] : null;
     const ul = t >= 0 ? rtUlFull(s, t) : null;
     const x = rt.x ? rt.x[idx] : null;
-    h += `<tr><td>${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td>`
-      + `<td>${metricCell(c)}</td><td>${t >= 0 ? metricCell(u, 'upside windows') : '<span class="muted">—</span>'}</td>`
-      + `<td>${t >= 0 ? metricCell(d, 'downside windows') : '<span class="muted">—</span>'}</td>`
-      + `<td>${xCell(x)}</td><td>${t >= 0 ? ulCell(ul) : '<span class="muted">—</span>'}</td></tr>`;
+    h += `<tr><td data-label="Tenure">${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td>`
+      + `<td data-label="Consistency">${metricCell(c)}</td><td data-label="Upside">${t >= 0 ? metricCell(u, 'upside windows') : '<span class="muted">—</span>'}</td>`
+      + `<td data-label="Downside">${t >= 0 ? metricCell(d, 'downside windows') : '<span class="muted">—</span>'}</td>`
+      + `<td data-label="Excess ret / vol">${xCell(x)}</td><td data-label="Ulcer">${t >= 0 ? ulCell(ul) : '<span class="muted">—</span>'}</td></tr>`;
   }
-  h += '</tbody></table>';
+  h += '</tbody></table></div>';
   if (rt.p && (rt.p[0] || rt.p[1])) {
     const pp = (arr) => arr ? `${arr[0].toFixed(1)} / ${arr[1].toFixed(1)} / ${arr[2].toFixed(1)} (min ${arr[3].toFixed(1)} · max ${arr[4].toFixed(1)})` : '—';
     h += `<p class="cons-note"><b>Own rolling-return distribution</b> (no mean; p10 / p50 / p90):<br>`
@@ -886,13 +914,13 @@ async function renderConsistencyDetail(s) {
   h += '<div class="cons-block">';
   if (ix && !ix.q) {
     h += `<h4>Index tracking${ix.g ? ` · group of ${ix.g}` : ''}${ix.top10 ? ' · top-10 all tenures' : ''}</h4>`;
-    h += '<table class="cons-table"><thead><tr><th>Tenure</th><th>TE</th><th>TD</th><th>TE rank</th><th>TD rank</th></tr></thead><tbody>';
+    h += '<div class="cons-scroll"><table class="cons-table stack"><thead><tr><th>Tenure</th><th>TE</th><th>TD</th><th>TE rank</th><th>TD rank</th></tr></thead><tbody>';
     for (let idx = 0; idx < 5; idx++) {
-      h += `<tr><td>${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td><td>${ix.te[idx] === null ? '—' : ix.te[idx].toFixed(2) + '%'}</td>`
-        + `<td>${ix.td[idx] === null ? '—' : (ix.td[idx] >= 0 ? '+' : '') + ix.td[idx].toFixed(2) + '%'}</td>`
-        + `<td>${ix.rk && ix.rk[idx] ? '#' + ix.rk[idx] : '—'}</td><td>${ix.rkd && ix.rkd[idx] ? '#' + ix.rkd[idx] : '—'}</td></tr>`;
+      h += `<tr><td data-label="Tenure">${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td><td data-label="TE">${ix.te[idx] === null ? '—' : ix.te[idx].toFixed(2) + '%'}</td>`
+        + `<td data-label="TD">${ix.td[idx] === null ? '—' : (ix.td[idx] >= 0 ? '+' : '') + ix.td[idx].toFixed(2) + '%'}</td>`
+        + `<td data-label="TE rank">${ix.rk && ix.rk[idx] ? '#' + ix.rk[idx] : '—'}</td><td data-label="TD rank">${ix.rkd && ix.rkd[idx] ? '#' + ix.rkd[idx] : '—'}</td></tr>`;
     }
-    h += `</tbody></table><p class="cons-note">TE = stdev of monthly fund-minus-index returns × √12; `
+    h += `</tbody></table></div><p class="cons-note">TE = stdev of monthly fund-minus-index returns × √12; `
       + `TD = fund CAGR − index CAGR. Source: ${ix.src === 'tri' ? 'official TRI' : 'index-fund NAV'}. `
       + `Lower TE/TD rank is better; a positive TD is a red flag.</p>`;
   } else {
@@ -906,6 +934,7 @@ async function renderConsistencyDetail(s) {
 function clearConsChart() {
   const c = $('consChart'); if (c) { const ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); }
   const leg = $('consChartLegend'); if (leg) leg.innerHTML = '';
+  const fig = document.querySelector('#consistency .cons-chart'); if (fig) fig.hidden = true;
 }
 
 async function drawConsistencyDetail(s) {
@@ -931,6 +960,7 @@ async function drawConsistencyDetail(s) {
     ptsF.push({ label: dates[i], v: rf }); ptsB.push({ label: dates[i], v: rb }); spreads.push(rf - rb);
   }
   if (!ptsF.length) { clearConsChart(); if (note) note.textContent = 'not enough overlapping weekly history'; return; }
+  const fig = document.querySelector('#consistency .cons-chart'); if (fig) fig.hidden = false;
   drawMulti($('consChart'), [
     { name: 'Fund', color: '#e8e8e8', pts: ptsF },
     { name: 'Benchmark', color: '#9fd8c2', pts: ptsB },
@@ -1007,6 +1037,8 @@ function rankCsvExport() {
 /* ---- methodology modal -------------------------------------------------- */
 function openMethod() {
   renderMethodology();
+  const card = document.querySelector('#methodModal .modal-card');
+  if (card) card.scrollTop = 0;
   $('methodModal').hidden = false;
   document.body.classList.add('modal-open');
 }
@@ -1028,22 +1060,23 @@ function renderMethodology() {
     + '<li><b>Rolling-return distribution:</b> p10/p50/p90/min/max only — never a mean.</li>'
     + '<li><b>Index tracking:</b> TE (monthly tracking-error stdev × √12) and TD (fund CAGR − index CAGR), ranked within the tracked-index group. ETFs need a price series and are not judged on NAV.</li></ul>';
   h += `<h3>Thresholds (display guidance only)</h3><p>Consistency good ≥ ${m.thresholds?.rc_good ?? 70}% · starting point ${m.thresholds?.rc_min ?? 60}% · downside good ≥ ${m.thresholds?.dn_good ?? 70}%. Guidance, not a score.</p>`;
-  h += '<h3>Benchmark map</h3><table><thead><tr><th>Category</th><th>Primary</th><th>Fallback / alternates</th></tr></thead><tbody>';
+  h += '<h3>Benchmark map</h3><div class="table-scroll"><table class="stack method-stack"><thead><tr><th>Category</th><th>Primary</th><th>Fallback / alternates</th></tr></thead><tbody>';
   Object.entries(m.benchmark_map || {}).forEach(([cat, v]) => {
     const seen = new Set();
     const alt = [v.fallback ? `fallback: ${label(v.fallback)}` : '',
       ...(v.alternates || []).filter((k) => k !== v.fallback).map(label)]
       .filter((x) => x && !seen.has(x) && seen.add(x)).join('; ');
-    h += `<tr><td>${cat}</td><td>${label(v.primary)}</td><td>${alt || '—'}</td></tr>`;
+    h += `<tr><td data-label="Category">${cat}</td><td data-label="Primary">${label(v.primary)}</td><td data-label="Fallback / alternates">${alt || '—'}</td></tr>`;
   });
-  h += '</tbody></table><p>Index funds/ETFs use the tracked index parsed from the scheme name (`rgroup`), with no category fallback. '
+  h += '</tbody></table></div><p>Index funds/ETFs use the tracked index parsed from the scheme name (<code>rgroup</code>), with no category fallback. '
     + 'Unrecognised tracked indices get <code>no_bench</code>. The complete index-group map is in <code>data/meta.json</code>.</p>';
-  h += '<h3>Benchmark sources in this build</h3><table><thead><tr><th>Key</th><th>Label</th><th>Source</th><th>Proxy code</th><th>Rows</th></tr></thead><tbody>';
+  h += '<h3>Benchmark sources in this build</h3><div class="table-scroll"><table class="stack method-stack"><thead><tr><th>Key</th><th>Label</th><th>Source</th><th>Proxy code</th><th>Rows</th></tr></thead><tbody>';
   Object.entries(src).forEach(([k, v]) => {
-    h += `<tr><td><code>${k}</code></td><td>${v.label}</td><td>${v.source}${v.source === 'index_fund_nav_proxy' ? ' (disclosed proxy)' : ''}</td>`
-      + `<td>${v.proxy_code || '—'}</td><td>${v.rows ?? v.levels ?? ''}</td></tr>`;
+    h += `<tr><td data-label="Key"><code>${k}</code></td><td data-label="Label">${v.label}</td>`
+      + `<td data-label="Source">${v.source}${v.source === 'index_fund_nav_proxy' ? ' (disclosed proxy)' : ''}</td>`
+      + `<td data-label="Proxy code">${v.proxy_code || '—'}</td><td data-label="Rows">${v.rows ?? v.levels ?? ''}</td></tr>`;
   });
-  h += '</tbody></table>';
+  h += '</tbody></table></div>';
   h += '<h3>Where this differs from the source</h3><ul>'
     + '<li>Weekly Friday grid (actual elapsed days) instead of daily NAVs; the compacted state keeps Friday/SIP/year-end rows only.</li>'
     + '<li>Ulcer is 13-week rolling on weekly values, not the source’s daily 90-day basis.</li>'

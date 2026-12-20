@@ -4,6 +4,7 @@
 const MAX_CMP = 20;
 const CAT_CACHE = {};
 let CMP_ROWS = [];
+let CMP_VIEW = null;
 const CMP_HIDDEN = new Set();
 
 const PALETTE = ['#e8e8e8', '#9fd8c2', '#a9c7e8', '#e8c99f', '#e8a9a9',
@@ -123,6 +124,7 @@ async function openCompare() {
     ? `${dates[startIdx]} → ${dates[endIdx]} · common window`
     : 'not enough overlap';
   $('cmpMeta').textContent = `${rows.length} schemes · ${dates[startIdx]} → ${dates[endIdx]}`;
+  CMP_VIEW = { rows, startIdx, endIdx };
 
   drawCompareChart(rows, startIdx, endIdx);
   buildSummary(rows);
@@ -134,6 +136,7 @@ async function openCompare() {
 
 function closeCompare() {
   S.cmpOpen = false;
+  CMP_VIEW = null;
   $('cmpView').hidden = true;
   $('rankCard').hidden = false;
   updateTray();
@@ -219,8 +222,11 @@ function drawMulti(canvas, lines) {
   const step = Math.max(1, Math.floor(n / 5));
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (let i = 0; i < n; i += step) {
+    const lab = lines[0].pts[i].label.slice(0, 7);
+    const tw = ctx.measureText(lab).width;
+    const tx = Math.max(tw / 2 + 2, Math.min(cssW - tw / 2 - 2, xOf(i)));
     ctx.fillStyle = '#8f8f8f';
-    ctx.fillText(lines[0].pts[i].label.slice(0, 7), xOf(i), cssH - pad.b + 6);
+    ctx.fillText(lab, tx, cssH - pad.b + 6);
   }
 
   lines.forEach((l) => {
@@ -408,3 +414,14 @@ function copyText(text) {
     fallback();
   }
 }
+
+
+/* keep the multi-line chart crisp when a phone rotates or the window resizes */
+let _cmpResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!$('cmpView') || $('cmpView').hidden || !CMP_VIEW) return;
+  clearTimeout(_cmpResizeTimer);
+  _cmpResizeTimer = setTimeout(() => {
+    if (CMP_VIEW && !$('cmpView').hidden) drawCompareChart(CMP_VIEW.rows, CMP_VIEW.startIdx, CMP_VIEW.endIdx);
+  }, 120);
+});

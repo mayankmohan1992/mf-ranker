@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MF Ranker — AMFI NAV rankings</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
@@ -25,10 +25,16 @@
 
 <div class="layout">
   <aside class="sidebar">
-    <div class="searchbox">
-      <input id="search" type="search" placeholder="Search fund in category…" autocomplete="off">
+    <button id="catToggle" class="cat-toggle" type="button" aria-expanded="false" aria-controls="sidebarBrowse">
+      <span class="cat-toggle-text"><span class="cat-toggle-k">Category</span><b id="catToggleName">Browse categories</b></span>
+      <span class="cat-toggle-arrow" aria-hidden="true">▾</span>
+    </button>
+    <div class="sidebar-browse" id="sidebarBrowse">
+      <div class="searchbox">
+        <input id="search" type="search" placeholder="Search fund in category…" autocomplete="off">
+      </div>
+      <nav id="catNav" class="catnav"></nav>
     </div>
-    <nav id="catNav" class="catnav"></nav>
     <footer class="sidebar-foot">
       <p>Source: <a href="https://www.amfiindia.com/" target="_blank" rel="noopener">AMFI</a> NAVAll.txt + historical NAV report. Categories follow the AMFI / SEBI section headers.</p>
       <button id="methodBtn" class="ghost" type="button">Rolling consistency methodology</button>
@@ -101,6 +107,7 @@
         <button class="ghost" data-preset="clear" type="button">Clear</button>
         <span class="muted" id="presetNote"></span>
       </div>
+      <div class="scroll-hint" aria-hidden="true">Swipe table sideways for all columns →</div>
       <div class="table-wrap">
         <table id="tbl">
           <thead id="tblHead">
@@ -147,19 +154,19 @@
           <div class="cmp-legend" id="cmpLegend"></div>
         </figure>
         <figure>
-          <figcaption>Summary</figcaption>
+          <figcaption>Summary <span class="swipe-note" aria-hidden="true">swipe →</span></figcaption>
           <div class="cmp-scroll"><table class="mini" id="cmpTable"></table></div>
         </figure>
         <figure>
-          <figcaption>Calendar-year returns <span class="muted">(%)</span></figcaption>
+          <figcaption>Calendar-year returns <span class="muted">(%)</span> <span class="swipe-note" aria-hidden="true">swipe →</span></figcaption>
           <div class="cmp-scroll"><table class="mini" id="cmpCal"></table></div>
         </figure>
         <figure>
-          <figcaption>Return correlation <span class="muted">(weekly, not holdings overlap)</span></figcaption>
+          <figcaption>Return correlation <span class="muted">(weekly, not holdings overlap)</span> <span class="swipe-note" aria-hidden="true">swipe →</span></figcaption>
           <div class="cmp-scroll"><table class="mini corr" id="cmpCorr"></table></div>
         </figure>
         <figure class="wide">
-          <figcaption>Rolling consistency <span class="muted">(trailing 1–5Y windows; full series values)</span></figcaption>
+          <figcaption>Rolling consistency <span class="muted">(trailing 1–5Y windows; full series values)</span> <span class="swipe-note" aria-hidden="true">swipe →</span></figcaption>
           <div class="cmp-scroll"><table class="mini" id="cmpConsistency"></table></div>
         </figure>
       </div>
@@ -212,7 +219,7 @@
         </div>
       </div>
       <div id="consBody" class="cons-body"><span class="muted">Loading consistency…</span></div>
-      <figure class="cons-chart">
+      <figure class="cons-chart" hidden>
         <figcaption>Rolling return: fund vs benchmark <span id="consChartNote" class="muted"></span></figcaption>
         <canvas id="consChart" height="220"></canvas>
         <div class="cmp-legend" id="consChartLegend"></div>
@@ -228,7 +235,7 @@
         <span class="muted" id="sipNote">XIRR by tenure and SIP day · click a cell</span>
       </div>
       <div class="sipbody">
-        <table class="sipgrid" id="sipGrid"></table>
+        <div class="sip-scroll"><table class="sipgrid" id="sipGrid"></table></div>
         <div class="sipresult" id="sipResult">Pick a tenure and day to simulate.</div>
       </div>
       <details class="sipadv" id="sipAdv">

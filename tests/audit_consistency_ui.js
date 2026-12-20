@@ -113,7 +113,74 @@ function containsCell(text, expected) { return norm(text).includes(norm(expected
   check(ccsv.length === 3, 'compare CSV row count mismatch');
   if (shots) await page.screenshot({ path: path.join(shots, 'consistency-compare.png'), fullPage: false });
   check(errors.length === 0, 'page errors: ' + errors.join('; '));
-  console.log(fails.length ? 'FAIL\n' + fails.join('\n') : `PASS UI audit: ${rows.length} consistency rows, detail, chart, index TE/TD, share URL, compare`);
+
+  // ---- responsive phone audit (390 and 320 px) ---------------------------
+  for (const [vw, vh] of [[390, 844], [320, 700]]) {
+    const ctx2 = await browser.newContext({ viewport: { width: vw, height: vh } });
+    const mp = await ctx2.newPage();
+    const merr = []; mp.on('pageerror', (e) => merr.push(e.message));
+    const noDocOverflow = async (tag) => {
+      const m = await mp.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+      check(m.sw <= m.cw, `mobile ${vw} ${tag}: page overflows horizontally ${m.sw}>${m.cw}`);
+    };
+    await mp.goto(base + '/?cat=large-cap-fund', { waitUntil: 'networkidle' }); await mp.waitForTimeout(300);
+    await noDocOverflow('returns');
+    check(!(await mp.locator('#sidebarBrowse').isVisible()), `mobile ${vw}: category browser should start collapsed`);
+    await mp.click('#catToggle'); await mp.waitForTimeout(150);
+    check(await mp.locator('#sidebarBrowse').isVisible(), `mobile ${vw}: category browser did not open`);
+    await mp.locator('.cat-item[data-slug="mid-cap-fund"]').click(); await mp.waitForTimeout(350);
+    check(!(await mp.locator('#sidebarBrowse').isVisible()), `mobile ${vw}: category browser did not close after pick`);
+    check((await mp.locator('#catToggleName').innerText()) === 'Mid Cap Fund', `mobile ${vw}: toggle label not updated`);
+
+    await mp.goto(base + '/?cat=large-cap-fund&view=consistency', { waitUntil: 'networkidle' }); await mp.waitForTimeout(300);
+    await noDocOverflow('consistency');
+    check(await mp.locator('.scroll-hint').isVisible(), `mobile ${vw}: table swipe hint hidden`);
+    await mp.locator('#rows tr').first().click(); await mp.waitForSelector('#consBody table'); await mp.waitForTimeout(500);
+    const mc = await mp.evaluate(() => {
+      const c = document.querySelector('#modal .modal-card');
+      const cons = document.querySelector('.consistency');
+      const tbl = document.querySelector('#consBody .cons-table');
+      const fig = document.querySelector('.cons-chart');
+      const stats = getComputedStyle(cons);
+      return {
+        csw: c.scrollWidth, cw: c.clientWidth, padL: parseFloat(stats.paddingLeft), padR: parseFloat(stats.paddingRight),
+        tdisp: getComputedStyle(tbl).display, figHidden: fig.hidden,
+        tdOverflow: [...tbl.querySelectorAll('td')].some((td) => {
+          const r = td.getBoundingClientRect(); const cr = c.getBoundingClientRect();
+          return r.left < cr.left - 1 || r.right > cr.right + 1;
+        }),
+      };
+    });
+    check(mc.csw <= mc.cw, `mobile ${vw}: detail modal overflows horizontally ${mc.csw}>${mc.cw}`);
+    check(mc.padL >= 12 && mc.padR >= 12, `mobile ${vw}: consistency section lacks horizontal padding (${mc.padL}/${mc.padR})`);
+    check(mc.tdisp === 'block', `mobile ${vw}: consistency table should stack into cards`);
+    check(!mc.tdOverflow, `mobile ${vw}: consistency cell outside modal bounds`);
+    check(!mc.figHidden, `mobile ${vw}: rolling chart should be visible for equity fund`);
+    await mp.click('#closeModal');
+
+    await mp.click('#methodBtn'); await mp.waitForTimeout(300);
+    const mm = await mp.evaluate(() => {
+      const c = document.querySelector('#methodModal .modal-card');
+      const close = document.querySelector('#closeMethod').getBoundingClientRect();
+      return { sw: c.scrollWidth, cw: c.clientWidth, closeVisible: close.width > 0 && close.right <= innerWidth + 1 };
+    });
+    check(mm.sw <= mm.cw, `mobile ${vw}: methodology modal overflows horizontally ${mm.sw}>${mm.cw}`);
+    check(mm.closeVisible, `mobile ${vw}: methodology close button not visible`);
+    await mp.click('#closeMethod');
+
+    await mp.goto(base + '/?cat=liquid-fund&view=consistency', { waitUntil: 'networkidle' }); await mp.waitForTimeout(300);
+    await noDocOverflow('debt');
+    check(!(await mp.locator('#consPresets').isVisible()), `mobile ${vw}: debt presets should be hidden`);
+    await mp.locator('#rows tr').first().click(); await mp.waitForSelector('#consBody .cons-block'); await mp.waitForTimeout(400);
+    check(!(await mp.locator('.cons-chart').isVisible()), `mobile ${vw}: debt chart placeholder should be hidden`);
+    check(!(await mp.locator('.cons-tools').isVisible()), `mobile ${vw}: debt badge/toggle should be hidden`);
+
+    check(merr.length === 0, `mobile ${vw} page errors: ${merr.join('; ')}`);
+    if (shots) await mp.screenshot({ path: path.join(shots, `mobile-debt-${vw}.png`), fullPage: false });
+    await ctx2.close();
+  }
+
+  console.log(fails.length ? 'FAIL\n' + fails.join('\n') : `PASS UI audit: ${rows.length} consistency rows, detail, chart, index TE/TD, share URL, compare, responsive 390/320`);
   await browser.close(); server.close();
   process.exit(fails.length ? 1 : 0);
 })();

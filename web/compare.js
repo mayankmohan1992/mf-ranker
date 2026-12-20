@@ -4,6 +4,7 @@
 const MAX_CMP = 20;
 const CAT_CACHE = {};
 let CMP_ROWS = [];
+let CMP_VIEW = null;
 const CMP_HIDDEN = new Set();
 
 const PALETTE = ['#e8e8e8', '#9fd8c2', '#a9c7e8', '#e8c99f', '#e8a9a9',
@@ -123,16 +124,19 @@ async function openCompare() {
     ? `${dates[startIdx]} → ${dates[endIdx]} · common window`
     : 'not enough overlap';
   $('cmpMeta').textContent = `${rows.length} schemes · ${dates[startIdx]} → ${dates[endIdx]}`;
+  CMP_VIEW = { rows, startIdx, endIdx };
 
   drawCompareChart(rows, startIdx, endIdx);
   buildSummary(rows);
   buildCalendar(rows);
   buildCorrelation(rows, startIdx, endIdx);
+  buildConsistency(rows);
   updateTray();
 }
 
 function closeCompare() {
   S.cmpOpen = false;
+  CMP_VIEW = null;
   $('cmpView').hidden = true;
   $('rankCard').hidden = false;
   updateTray();
@@ -218,8 +222,11 @@ function drawMulti(canvas, lines) {
   const step = Math.max(1, Math.floor(n / 5));
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (let i = 0; i < n; i += step) {
+    const lab = lines[0].pts[i].label.slice(0, 7);
+    const tw = ctx.measureText(lab).width;
+    const tx = Math.max(tw / 2 + 2, Math.min(cssW - tw / 2 - 2, xOf(i)));
     ctx.fillStyle = '#8f8f8f';
-    ctx.fillText(lines[0].pts[i].label.slice(0, 7), xOf(i), cssH - pad.b + 6);
+    ctx.fillText(lab, tx, cssH - pad.b + 6);
   }
 
   lines.forEach((l) => {
@@ -319,14 +326,44 @@ function buildCorrelation(rows, startIdx, endIdx) {
   t.innerHTML = h + '</tbody>';
 }
 
+function buildConsistency(rows) {
+  const t = $('cmpConsistency');
+  if (!t) return;
+  let h = '<thead><tr><th class="tl">Scheme</th><th>Benchmark</th><th class="num">Cons 3Y</th><th class="num">Cons 5Y</th>'
+    + '<th class="num">Down 5Y</th><th class="num">Ulcer 5Y</th><th class="num">TE 3Y</th><th class="num">TE 5Y</th>'
+    + '<th class="num">TD 3Y</th><th class="num">TD 5Y</th></tr></thead><tbody>';
+  rows.forEach((r) => {
+    const rt = rtOf(r) || {}; const ix = ixOf(r) || {};
+    h += `<tr><td class="tl" title="${r.n.replace(/"/g, '&quot;')}">${r.dn || r.n}</td>`
+      + `<td>${rt.bk ? benchLabel(rt) + ' ' + benchBadge(rt) : (rt.q ? qText(rt.q) : '—')}</td>`
+      + `<td class="num">${metricCell(rtC(r, 2), rt.q ? qText(rt.q) : '')}</td>`
+      + `<td class="num">${metricCell(rtC(r, 4), rt.q ? qText(rt.q) : '')}</td>`
+      + `<td class="num">${metricCell(rtD(r, 2), 'downside windows')}</td>`
+      + `<td class="num">${ulCell(rtUlFull(r, 2))}</td>`
+      + `<td class="num">${ixCell(ix, 'te', 2)}</td><td class="num">${ixCell(ix, 'te', 4)}</td>`
+      + `<td class="num">${ixCell(ix, 'td', 2)}</td><td class="num">${ixCell(ix, 'td', 4)}</td></tr>`;
+  });
+  t.innerHTML = h + '</tbody>';
+}
+
 function compareCsv() {
   const W = S.meta.windows;
-  const head = ['Scheme', 'Fund house', 'Plan', 'Category', ...W.map((w) => w.label), 'SIP 5Y XIRR %'];
+  const head = ['Scheme', 'Fund house', 'Plan', 'Category', ...W.map((w) => w.label), 'SIP 5Y XIRR %',
+    'Benchmark', 'Benchmark source', 'Consistency 3Y', 'Consistency 3Y wins', 'Consistency 3Y n',
+    'Consistency 5Y', 'Consistency 5Y wins', 'Consistency 5Y n', 'Downside 5Y', 'Downside 5Y wins',
+    'Downside 5Y n', 'Ulcer 5Y', 'Ulcer 5Y n', 'TE 3Y', 'TE 5Y', 'TD 3Y', 'TD 5Y', 'Top-10', 'Reason'];
   const lines = [head.join(',')];
   CMP_ROWS.forEach((r) => {
     const sip = r._series && r._series.sip ? (r._series.sip.x[2][1] / 10).toFixed(2) : '';
     const cat = catSlug(r.c);
-    const cells = [r.n, r.a || '', r.p, cat, ...W.map((w) => (r.r[w.key] === null ? '' : r.r[w.key])), sip];
+    const rt = rtOf(r) || {}; const ix = ixOf(r) || {};
+    const c3 = rtC(r, 2) || [null, '', ''], c5 = rtC(r, 4) || [null, '', ''], d5 = rtD(r, 2) || [null, '', ''];
+    const ul = rtUlFull(r, 2) || [null, ''];
+    const cells = [r.n, r.a || '', r.p, cat, ...W.map((w) => (r.r[w.key] === null ? '' : r.r[w.key])), sip,
+      rt.bk ? benchLabel(rt) : '', rt.bs || '', c3[0] ?? '', c3[1] ?? '', c3[2] ?? '',
+      c5[0] ?? '', c5[1] ?? '', c5[2] ?? '', d5[0] ?? '', d5[1] ?? '', d5[2] ?? '',
+      ul[0] ?? '', ul[1] ?? '', ixVal(r, 'te', 2) ?? '', ixVal(r, 'te', 4) ?? '',
+      ixVal(r, 'td', 2) ?? '', ixVal(r, 'td', 4) ?? '', ix && ix.top10 ? 'true' : '', rt.q || ''];
     lines.push(cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','));
   });
   const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
@@ -347,6 +384,10 @@ function shareLink() {
   p.set('plan', S.plan);
   p.set('n', String(S.n));
   if (S.cmp.length) p.set('cmp', S.cmp.join(','));
+  p.set('view', S.view);
+  if (S.preset) p.set('preset', S.preset);
+  if (S.sort) p.set('sort', S.sort);
+  if (!S.sortDesc) p.set('sortDesc', '0');
   const url = location.origin + location.pathname + '?' + p.toString();
   copyText(url);
   return url;
@@ -373,3 +414,14 @@ function copyText(text) {
     fallback();
   }
 }
+
+
+/* keep the multi-line chart crisp when a phone rotates or the window resizes */
+let _cmpResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!$('cmpView') || $('cmpView').hidden || !CMP_VIEW) return;
+  clearTimeout(_cmpResizeTimer);
+  _cmpResizeTimer = setTimeout(() => {
+    if (CMP_VIEW && !$('cmpView').hidden) drawCompareChart(CMP_VIEW.rows, CMP_VIEW.startIdx, CMP_VIEW.endIdx);
+  }, 120);
+});

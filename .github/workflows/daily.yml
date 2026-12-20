@@ -61,17 +61,6 @@ jobs:
             echo "no state branch yet — the update step will backfill from scratch"
           fi
 
-      - name: Run regression tests
-        run: |
-          set -euo pipefail
-          for t in tests/test_*.py; do
-            echo "== $t"
-            python "$t"
-          done
-
-      - name: Run JavaScript SIP engine tests
-        run: node tests/test_sip_engine.js
-
       - name: Update NAV store
         run: |
           set -euo pipefail
@@ -84,8 +73,22 @@ jobs:
             python -m pipeline.cli daily
           fi
 
+      - name: Run regression tests
+        run: |
+          set -euo pipefail
+          for t in tests/test_*.py; do
+            echo "== $t"
+            python "$t"
+          done
+
+      - name: Run JavaScript SIP engine tests
+        run: node tests/test_sip_engine.js
+
       - name: Build static site
         run: python -m pipeline.cli build
+
+      - name: Verify built consistency invariants
+        run: python tests/test_build_consistency.py
 
       - name: Verify the build is fresh and complete
         run: |

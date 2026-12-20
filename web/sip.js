@@ -345,7 +345,10 @@ function drawSipChart(canvas, points) {
   const nLab = Math.min(5, points.length);
   for (let i = 0; i < nLab; i++) {
     const idx = Math.round((i / Math.max(1, nLab - 1)) * (points.length - 1));
-    ctx.fillText(points[idx].date.slice(0, 7), xOf(idx), pad.t + H + 5);
+    const lab = points[idx].date.slice(0, 7);
+    const tw = ctx.measureText(lab).width;
+    const tx = Math.max(tw / 2 + 2, Math.min(cssW - tw / 2 - 2, xOf(idx)));
+    ctx.fillText(lab, tx, pad.t + H + 5);
   }
 
   function line(key, color, width) {

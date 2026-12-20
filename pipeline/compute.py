@@ -22,6 +22,7 @@ import shutil
 from . import categories
 from . import sip as sipmod
 from . import names as namemod
+from . import benchmarks, consistency
 
 WINDOWS = [
     ("1W", 7, "1 Week"),
@@ -118,6 +119,14 @@ def _sample(points, grid, max_stale=MAX_STALE):
         else:
             out[i] = None
     return out
+
+
+def has_sparse_discontinuity(points, limit: float = 0.5, max_gap: int = 10) -> bool:
+    """Legacy packed state fallback: only adjacent observations <= max_gap days apart."""
+    for (d0, a), (d1, b) in zip(points, points[1:]):
+        if 0 < d1 - d0 <= max_gap and a and b and (b / a <= 1.0 - limit or b / a >= 1.0 + limit):
+            return True
+    return False
 
 
 def has_discontinuity(points, limit: float = 0.5) -> bool:
@@ -218,6 +227,7 @@ def build(store, dist_dir: str) -> dict:
     # directly (and the next pack persists the result).
     suspect = set(store.suspects())
     sparse_state = store.get_meta("state_packed") == "1"
+    sparse_legacy = sparse_state and not suspect
     for code, pts in store.series():
         if code not in schemes:
             continue
@@ -226,6 +236,8 @@ def build(store, dist_dir: str) -> dict:
             limit = 0.10 if meta_s["asset"] == "Debt" else 0.50
             if has_discontinuity(pts, limit):
                 suspect.add(code)
+        elif sparse_legacy and has_sparse_discontinuity(pts, 0.50, 10):
+            suspect.add(code)
         if code in suspect:
             continue
         series[code] = _sample(pts, nav_grid)
@@ -372,6 +384,106 @@ def build(store, dist_dir: str) -> dict:
             for c in codes:
                 disp[c] = f"{disp[c]} · {c}"
 
+    # ---- rolling consistency / tracking metrics -----------------------------
+    published_codes = [c for codes in by_cat.values() for c in codes]
+    bench_keys = benchmarks.required_keys([schemes[c] for c in published_codes])
+    bench_data = benchmarks.build_bench_data(
+        store, nav_grid, bench_keys, list(schemes.values()), suspect, end_day
+    )
+    series7 = {}
+    rs_by_code = {}
+    published_set = set(published_codes)
+    for code, pts in store.series():
+        if code in published_set:
+            series7[code] = _sample(pts, nav_grid, 7)
+            rs_by_code[code] = consistency.rolling_sip(pts, end_day)
+
+    rt_by_code = {}
+    ix_by_code = {}
+    audit_total = {"evaluated": 0, "windows": 0, "short_history": 0, "gap": 0, "discontinuity": 0}
+    for code in published_codes:
+        meta_s = schemes[code]
+        cat = meta_s["category"]
+        if cat == "ETF":
+            rt_by_code[code] = {"q": consistency.REASON_ETF}
+            ix_by_code[code] = {"q": consistency.REASON_ETF}
+            continue
+        key, fallback = benchmarks.resolve_scheme(meta_s)
+        if key is None:
+            rt = {"q": fallback}
+            if fallback == consistency.REASON_DEBT and code in series7:
+                rt["rf"] = consistency.risk_facts(series7[code], nav_grid)
+            rt_by_code[code] = rt
+            if cat in ("Index Fund", "ETF"):
+                ix_by_code[code] = {"q": fallback}
+            continue
+        if key not in bench_data:
+            rt_by_code[code] = {"bk": key, "q": consistency.REASON_NO_BENCH}
+            if cat in ("Index Fund", "ETF"):
+                ix_by_code[code] = {"q": consistency.REASON_NO_BENCH}
+            continue
+        bd = bench_data[key]
+        rt, audit = consistency.active_metrics(series7[code], bd["levels"], nav_grid, code in suspect)
+        rt["bk"] = key
+        rt["bs"] = bd["bs"]
+        if fallback:
+            rt["fb"] = 1
+        rt_by_code[code] = rt
+        audit_total["evaluated"] += 1
+        audit_total["windows"] += audit["valid"]
+        for k in ("short_history", "gap", "discontinuity"):
+            audit_total[k] += audit["skipped"][k]
+        if cat in ("Index Fund", "ETF"):
+            ix = consistency.index_metrics(series7[code], bd["levels"], nav_grid, code in suspect)
+            ix["src"] = "tri" if bd["bs"] == "off" else "nav"
+            if all(v is None for v in ix.get("te", [])):
+                ix["q"] = consistency.REASON_SHORT
+            ix_by_code[code] = ix
+    consistency.attach_index_ranks(
+        ix_by_code, schemes, {c: schemes[c]["rgroup"] for c in published_codes}
+    )
+
+    def compact_rt(rt):
+        """Category-file subset used by the consistency table and presets.
+
+        The full rt block (upside, quantile distribution and all three Ulcer
+        tenures) is shipped in data/s/<code>.json; keeping only the scoring
+        fields needed for sorting/filtering here is what holds the largest
+        category file inside the 150 KB payload budget.
+        """
+        if not isinstance(rt, dict) or "c" not in rt:
+            return rt
+        out = {}
+        for k in ("bk", "bs", "fb", "q"):
+            if k in rt:
+                out[k] = rt[k]
+        out["c"] = rt.get("c")
+        out["d"] = rt.get("d")
+        out["x"] = rt.get("x")
+        ul = rt.get("ul") or [None, None, None]
+        out["ul"] = ul[2] if len(ul) > 2 else None
+        return out
+
+    # ---- benchmark files ----------------------------------------------------
+    bench_dir = os.path.join(data_dir, "bench")
+    if os.path.isdir(bench_dir):
+        shutil.rmtree(bench_dir)
+    os.makedirs(bench_dir, exist_ok=True)
+    bench_bytes = 0
+    for key, bd in bench_data.items():
+        payload = {
+            "key": key,
+            "label": bd["label"],
+            "source": bd["source"],
+            "proxy_code": bd["proxy_code"],
+            "as_of": dates[-1],
+            "levels": [None if v is None else round(v, 2) for v in bd["levels"]],
+        }
+        raw = json.dumps(payload, separators=(",", ":"), allow_nan=False)
+        bench_bytes += len(raw.encode())
+        with open(os.path.join(bench_dir, key + ".json"), "w") as fh:
+            fh.write(raw)
+
     def enc_rank(v):
         return 0 if v is None else v          # 0 is never a valid rank -> cheap null
 
@@ -415,24 +527,30 @@ def build(store, dist_dir: str) -> dict:
                 "h": {k: [enc_rank(x) for x in ranks[code][k]] for k, _, _ in WINDOWS},
                 "sip": sip_data.get(code),
                 "cy": cy_data.get(code) or {},
+                "rt": rt_by_code.get(code, {"q": "unmapped_category"}),
+                "rs": rs_by_code.get(code) or {},
             }
+            if code in ix_by_code:
+                payload["ix"] = ix_by_code[code]
             with open(os.path.join(ser_dir, code + ".json"), "w") as fh:
-                json.dump(payload, fh, separators=(",", ":"))
+                json.dump(payload, fh, separators=(",", ":"), allow_nan=False)
 
-            rows.append(
-                {
-                    "c": code,
-                    "n": meta["name"],          # official AMFI name
-                    "dn": disp[code],          # short display name ("... D-G")
-                    "a": meta["amc"],
-                    "p": meta["plan"],
-                    "g": meta["rgroup"] or "",
-                    "r": ret_map,
-                    "k": k_map,
-                    "N": n_map,
-                    "d": d_map,
-                }
-            )
+            row = {
+                "c": code,
+                "n": meta["name"],          # official AMFI name
+                "dn": disp[code],          # short display name ("... D-G")
+                "a": meta["amc"],
+                "p": meta["plan"],
+                "g": meta["rgroup"] or "",
+                "r": ret_map,
+                "k": k_map,
+                "N": n_map,
+                "d": d_map,
+                "rt": compact_rt(rt_by_code.get(code, {"q": "unmapped_category"})),
+            }
+            if code in ix_by_code:
+                row["ix"] = ix_by_code[code]
+            rows.append(row)
         payload = {
             "name": canon,
             "asset": categories.asset_class(canon),
@@ -441,7 +559,7 @@ def build(store, dist_dir: str) -> dict:
             "sipm": _sip_medians(rows, sip_data),
         }
         with open(os.path.join(cat_dir, categories.slug(canon) + ".json"), "w") as fh:
-            json.dump(payload, fh, separators=(",", ":"))
+            json.dump(payload, fh, separators=(",", ":"), allow_nan=False)
         cat_index.append(
             {
                 "slug": categories.slug(canon),
@@ -472,15 +590,99 @@ def build(store, dist_dir: str) -> dict:
             "note": "XIRR per tenure x SIP day, instalments at the first NAV on/after "
                     "the chosen day, growth option only, no exit load or tax",
         },
+        "benchmark_sources": {
+            k: {
+                "label": bd["label"],
+                "source": bd["source"],
+                "proxy_code": bd["proxy_code"],
+                "retrieved_at": bd["retrieved_at"],
+                "rows": bd["rows"],
+                "levels": bd["n"],
+            } for k, bd in bench_data.items()
+        },
+        "methodology": {
+            "version": "2026.12",
+            "definitions_version": 1,
+            "grid": "weekly_friday",
+            "as_of": dates[-1],
+            "benchmark_map": {
+                cat: {
+                    "primary": v.get("primary"),
+                    "fallback": v.get("fallback"),
+                    "alternates": v.get("alternates") or [],
+                    "fallback_flag": bool(v.get("fallback_flag")),
+                } for cat, v in benchmarks.CATEGORY_BENCH.items()
+            },
+            "index_groups": benchmarks.INDEX_GROUP_BENCH,
+            "benchmark_labels": {k: v["label"] for k, v in benchmarks.BENCHMARK_DEFS.items()},
+            "thresholds": {"rc_good": 70, "rc_min": 60, "dn_good": 70},
+            "min_windows": {"rc": consistency.MIN_RC_WINDOWS,
+                            "up_down": consistency.MIN_UP_DOWN,
+                            "ulcer": consistency.MIN_ULCER_WEEKS},
+            "benchmark_sources": {"official_tri": "NiftyIndices Total Returns Index endpoint",
+                                  "index_fund_nav_proxy": "longest-history Direct-Growth index fund NAV",
+                                  "category_default": "mapped category benchmark",
+                                  "no_bench": "no official series or proxy available"},
+            "disclaimers": [
+                "Rolling consistency is a historical description, not a probability of future outperformance.",
+                "Freefincal-style rolling consistency is an independent implementation; not affiliated with freefincal.",
+                "Returns are post-expense Growth NAVs; no exit load, tax or stamp duty is modelled.",
+                "Debt funds are not rated on returns; credit-quality/maturity screens need AMC factsheets not in AMFI.",
+                "Ulcer comparison uses a 13-week rolling weekly basis, not the source's daily 90-day basis.",
+                "Monthly risk/TE uses the last weekly-grid observation in each calendar month.",
+            ],
+            "audit": audit_total,
+        },
     }
     with open(os.path.join(data_dir, "meta.json"), "w") as fh:
-        json.dump(meta_payload, fh, separators=(",", ":"))
+        json.dump(meta_payload, fh, separators=(",", ":"), allow_nan=False)
 
     published = {code for codes in by_cat.values() for code in codes}
     lookup = [[c, m["name"], categories.slug(m["category"]), m["plan"], m["amc"], disp.get(c, m["name"])]
               for c, m in schemes.items() if c in published]
     with open(os.path.join(data_dir, "lookup.json"), "w") as fh:
-        json.dump(lookup, fh, separators=(",", ":"))
+        json.dump(lookup, fh, separators=(",", ":"), allow_nan=False)
+
+    # ---- payload and numerical gates ---------------------------------------
+    cat_deltas = {}
+    per_scheme_max = 0
+    for fn in os.listdir(cat_dir):
+        path = os.path.join(cat_dir, fn)
+        cur = os.path.getsize(path)
+        with open(path) as fh:
+            d = json.load(fh)
+        for s in d.get("schemes", []):
+            n = len(json.dumps(s.get("rt"), separators=(",", ":"), allow_nan=False))
+            if "ix" in s:
+                n += len(json.dumps(s["ix"], separators=(",", ":"), allow_nan=False))
+            per_scheme_max = max(per_scheme_max, n)
+            s.pop("rt", None)
+            s.pop("ix", None)
+        base = len(json.dumps(d, separators=(",", ":"), allow_nan=False).encode())
+        cat_deltas[fn] = cur - base
+    series_delta = 0
+    for fn in os.listdir(ser_dir):
+        path = os.path.join(ser_dir, fn)
+        cur = os.path.getsize(path)
+        with open(path) as fh:
+            d = json.load(fh)
+        for k in ("rt", "ix", "rs"):
+            d.pop(k, None)
+        base = len(json.dumps(d, separators=(",", ":"), allow_nan=False).encode())
+        series_delta += cur - base
+    bench_delta = sum(os.path.getsize(os.path.join(bench_dir, f)) for f in os.listdir(bench_dir))
+    meta_extra = len(json.dumps({
+        "benchmark_sources": meta_payload["benchmark_sources"],
+        "methodology": meta_payload["methodology"],
+    }, separators=(",", ":"), allow_nan=False).encode())
+    total_added = sum(cat_deltas.values()) + series_delta + bench_delta + meta_extra
+    max_cat = max(cat_deltas.items(), key=lambda kv: kv[1])
+    if per_scheme_max > 800:
+        raise RuntimeError(f"consistency payload per scheme too large: {per_scheme_max} B > 800 B")
+    if max_cat[1] > 150 * 1024:
+        raise RuntimeError(f"consistency payload category too large: {max_cat[0]} +{max_cat[1]} B > 150 KB")
+    if total_added > 4 * 1024 * 1024:
+        raise RuntimeError(f"consistency payload total too large: {total_added} B > 4 MB")
 
     return {
         "schemes": len(lookup),
@@ -490,4 +692,9 @@ def build(store, dist_dir: str) -> dict:
         "dates": len(dates),
         "categories": len(cat_index),
         "as_of": dates[-1],
+        "consistency": audit_total,
+        "benchmark_sources": {k: v["source"] for k, v in bench_data.items()},
+        "payload_added": total_added,
+        "payload_max_category": {"file": max_cat[0], "bytes": max_cat[1]},
+        "payload_max_scheme": per_scheme_max,
     }

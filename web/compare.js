@@ -7,10 +7,12 @@ let CMP_ROWS = [];
 let CMP_VIEW = null;
 const CMP_HIDDEN = new Set();
 
-const PALETTE = ['#e8e8e8', '#9fd8c2', '#a9c7e8', '#e8c99f', '#e8a9a9',
-  '#c9b8e8', '#b9b9b9', '#8f8f8f', '#7ac8ad', '#86b8e0',
-  '#d9b87a', '#d98a8a', '#b8a3dc', '#d4d4d4', '#a3a3a3',
-  '#6d6d6d', '#c7e8dc', '#c7d9e8', '#e8dcc7', '#e8c7c7'];
+/* ArtCraft palette: accent blue, aquamarine, amber, apple, prompt violet,
+   object orange, magenta, cyan, then the softer tints for larger sets. */
+const PALETTE = ['#74aaff', '#1cb6be', '#ffde67', '#64c46b', '#ad7ef9',
+  '#ea8e5a', '#d460a6', '#38d3d8', '#8ec7ff', '#98dd9d',
+  '#f2f1ee', '#62e4e6', '#ffd98a', '#aef3f3', '#c5edc7',
+  '#efdcdc', '#c7e8dc', '#e2c0bf', '#d19b9c', '#9aa0ad'];
 
 function catSlug(code) {
   const hit = (S.lookup || []).find((x) => x[0] === code);
@@ -200,7 +202,7 @@ function drawMulti(canvas, lines) {
   const vals = [];
   lines.forEach((l) => l.pts.forEach((p) => { if (p.v !== null) vals.push(p.v); }));
   if (!vals.length) {
-    ctx.fillStyle = '#8f8f8f'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(242,241,238,.45)'; ctx.font = '12px "Geist Mono", ui-monospace, monospace'; ctx.textAlign = 'center';
     ctx.fillText('No overlapping data', cssW / 2, cssH / 2);
     return;
   }
@@ -211,12 +213,12 @@ function drawMulti(canvas, lines) {
   const xOf = (i) => pad.l + (n <= 1 ? W / 2 : (i / (n - 1)) * W);
   const yOf = (v) => pad.t + (1 - (v - yMin) / (yMax - yMin)) * H;
 
-  ctx.font = '10px -apple-system,sans-serif'; ctx.textBaseline = 'middle';
+  ctx.font = '10px "Geist Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle';
   for (let t = 0; t <= 4; t++) {
     const v = yMin + ((yMax - yMin) * t) / 4;
     const y = yOf(v);
-    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
-    ctx.fillStyle = '#8f8f8f'; ctx.textAlign = 'right';
+    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
+    ctx.fillStyle = 'rgba(242,241,238,.5)'; ctx.textAlign = 'right';
     ctx.fillText(Math.round(v).toLocaleString('en-IN'), pad.l - 6, y);
   }
   const step = Math.max(1, Math.floor(n / 5));
@@ -225,7 +227,7 @@ function drawMulti(canvas, lines) {
     const lab = lines[0].pts[i].label.slice(0, 7);
     const tw = ctx.measureText(lab).width;
     const tx = Math.max(tw / 2 + 2, Math.min(cssW - tw / 2 - 2, xOf(i)));
-    ctx.fillStyle = '#8f8f8f';
+    ctx.fillStyle = 'rgba(242,241,238,.5)';
     ctx.fillText(lab, tx, cssH - pad.b + 6);
   }
 
@@ -319,7 +321,7 @@ function buildCorrelation(rows, startIdx, endIdx) {
       const c = i === j ? 1 : corr(i, j);
       if (c === null) { h += '<td class="num muted">—</td>'; return; }
       const op = Math.max(0, Math.min(1, Math.abs(c)));
-      h += `<td class="num" style="background:rgba(159,216,194,${(op * 0.55).toFixed(2)})">${c.toFixed(2)}</td>`;
+      h += `<td class="num" style="background:rgba(116,170,255,${(op * 0.3).toFixed(2)})">${c.toFixed(2)}</td>`;
     });
     h += '</tr>';
   });

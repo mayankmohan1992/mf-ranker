@@ -1,30 +1,22 @@
 # Notice
 
-## Solid Glass
+## Design language
 
-The interface material in `web/style.css` is adapted from **Solid Glass** by
-DeepLethe — <https://github.com/deeplethe/solid-glass> — under the MIT License:
+The interface in `web/style.css` follows the **ArtCraft** design language
+(storytold/artcraft, the Craft app suite and artcraft-webapp): flat near-black
+surfaces, white/15 hairline borders, square large surfaces with 3px controls,
+Archivo display type, Geist Mono HUD labels and one electric-blue accent. The
+colours, type scale and spacing are re-implemented in plain CSS for this project;
+no ArtCraft source files are bundled.
 
-```
-MIT License
+## Fonts
 
-Copyright (c) 2026 DeepLethe
+The following variable fonts are redistributed unmodified under the
+**SIL Open Font License, Version 1.1**; the full licence texts ship beside them
+in `web/fonts/`.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+| Font | File | Licence text |
+|---|---|---|
+| Archivo | `web/fonts/Archivo-Variable.ttf` | `web/fonts/OFL-Archivo.txt` |
+| Geist Mono | `web/fonts/GeistMono-Variable.ttf` | `web/fonts/OFL-GeistMono.txt` |
+| Inter | `web/fonts/Inter-Variable.ttf` | `web/fonts/OFL-Inter.txt` |

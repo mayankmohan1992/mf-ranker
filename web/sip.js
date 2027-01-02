@@ -332,16 +332,16 @@ function drawSipChart(canvas, points) {
   const xOf = (i) => pad.l + (points.length <= 1 ? W / 2 : (i / (points.length - 1)) * W);
   const yOf = (v) => pad.t + (1 - (v - yMin) / (yMax - yMin)) * H;
 
-  ctx.font = '10px -apple-system,sans-serif'; ctx.textBaseline = 'middle';
+  ctx.font = '10px "Geist Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle';
   for (let i = 0; i <= 4; i++) {
     const v = yMin + ((yMax - yMin) * i) / 4;
     const y = yOf(v);
-    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad.l, y + 0.5); ctx.lineTo(pad.l + W, y + 0.5); ctx.stroke();
-    ctx.fillStyle = '#8f8f8f'; ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(242,241,238,.5)'; ctx.textAlign = 'right';
     ctx.fillText(shortMoney(v), pad.l - 6, y);
   }
-  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = '#8f8f8f';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(242,241,238,.5)';
   const nLab = Math.min(5, points.length);
   for (let i = 0; i < nLab; i++) {
     const idx = Math.round((i / Math.max(1, nLab - 1)) * (points.length - 1));
@@ -361,14 +361,14 @@ function drawSipChart(canvas, points) {
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round'; ctx.stroke();
   }
   // invested is a step-like line, value is the portfolio path
-  line('invested', '#8f8f8f', 1.4);
-  line('value', '#e8e8e8', 1.9);
+  line('invested', '#8f939c', 1.4);
+  line('value', '#74aaff', 1.9);
   const li = points.length - 1;
   ctx.beginPath(); ctx.arc(xOf(li), yOf(points[li].value), 2.6, 0, Math.PI * 2);
-  ctx.fillStyle = '#e8e8e8'; ctx.fill();
+  ctx.fillStyle = '#74aaff'; ctx.fill();
   const leg = $('sipChartLegend');
-  if (leg) leg.innerHTML = '<span><i style="background:#e8e8e8"></i>portfolio value</span>'
-    + '<span><i style="background:#8f8f8f"></i>invested</span>';
+  if (leg) leg.innerHTML = '<span><i style="background:#74aaff"></i>portfolio value</span>'
+    + '<span><i style="background:#8f939c"></i>invested</span>';
 }
 
 function shareAdvancedSip() {

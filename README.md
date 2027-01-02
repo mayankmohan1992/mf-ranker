@@ -318,9 +318,11 @@ measured payload cost behind each: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## ◆ Design
 
-The interface material follows **[Solid Glass](https://github.com/deeplethe/solid-glass)** by
-DeepLethe (MIT): neutral smoky panes, a rim of light at the top edge, a hairline all round, and
-depth from thickness rather than gradients. The licence notice is in [`NOTICE.md`](NOTICE.md).
+The interface follows the **ArtCraft** design language (the Craft app suite): flat near-black
+surfaces (`#121316` page, `#101014` panel, `#1e1f22` controls), white/15 hairline borders, square
+surfaces with 3px pressable controls, Archivo display type, Geist Mono HUD labels and one
+electric-blue accent. No glass, blur or gradients — depth comes from stepped surfaces and
+hairlines. Fonts ship locally under the SIL Open Font License; see [`NOTICE.md`](NOTICE.md).
 
 ---
 

@@ -192,7 +192,7 @@ function drawCompareChart(rows, startIdx, endIdx) {
   });
 }
 
-function drawMulti(canvas, lines) {
+function drawMulti(canvas, lines, opts = {}) {
   const dpr = window.devicePixelRatio || 1;
   const cssH = +(canvas.dataset.h || canvas.getAttribute('height') || 320);
   if (!canvas.dataset.h) canvas.dataset.h = String(cssH);
@@ -249,6 +249,59 @@ function drawMulti(canvas, lines) {
     });
     ctx.stroke();
   });
+
+  // rolling-consistency chart: hover shows the window-end date and both series
+  canvas._multi = { lines, pad, W, H, n, cssW, cssH, opts };
+  if (opts.tipPrefix && !canvas._multiWired) {
+    canvas._multiWired = true;
+    const redraw = (c, hoverIdx) => {
+      drawMulti(canvas, c.lines, c.opts);
+      if (hoverIdx === null) return;
+      const m = canvas._multi; if (!m) return;
+      const ctx2 = canvas.getContext('2d');
+      const tip = chartTokens();
+      const x = m.pad.l + (m.n <= 1 ? m.W / 2 : (hoverIdx / (m.n - 1)) * m.W);
+      ctx2.save();
+      ctx2.strokeStyle = tip.crosshair; ctx2.setLineDash([3, 3]);
+      ctx2.beginPath(); ctx2.moveTo(x, m.pad.t); ctx2.lineTo(x, m.pad.t + m.H); ctx2.stroke();
+      ctx2.restore();
+      const p0 = m.lines[0].pts[hoverIdx];
+      const head = `${m.opts.tipPrefix} ${p0.label}`;
+      const rows = m.lines.map((l) => {
+        const p = l.pts[hoverIdx];
+        const v = p && p.v !== null && p.v !== undefined
+          ? (m.opts.tipFmt ? m.opts.tipFmt(p.v) : String(p.v)) : '—';
+        return [l.name, v, l.color];
+      });
+      ctx2.font = '10px ' + tip.font;
+      const padX = 8, lineH = 15;
+      const widest = Math.max(ctx2.measureText(head).width, ...rows.map(([nm, v]) => ctx2.measureText(`${nm}  ${v}`).width));
+      const w = Math.min(m.cssW - 8, widest + padX * 2);
+      const h = 8 + lineH * (rows.length + 1) + 4;
+      let bx = x + 10;
+      if (bx + w > m.cssW - 2) bx = x - w - 10;
+      if (bx < 2) bx = 2;
+      const by = m.pad.t + 2;
+      ctx2.fillStyle = tip.tipBg; ctx2.strokeStyle = tip.tipBorder;
+      ctx2.beginPath(); ctx2.roundRect(bx, by, w, h, 2); ctx2.fill(); ctx2.stroke();
+      ctx2.textAlign = 'left'; ctx2.textBaseline = 'middle'; ctx2.fillStyle = tip.tipFg;
+      ctx2.fillText(head, bx + padX, by + 8 + lineH / 2);
+      rows.forEach(([nm, v], i) => {
+        const y = by + 8 + lineH * (i + 1) + lineH / 2;
+        ctx2.fillStyle = tip.tipFg;
+        ctx2.fillText(`${nm}  ${v}`, bx + padX, y);
+      });
+    };
+    canvas.addEventListener('mousemove', (ev) => {
+      const c = canvas._multi; if (!c) return;
+      const r = canvas.getBoundingClientRect();
+      const x = ev.clientX - r.left;
+      if (x < c.pad.l || x > c.pad.l + c.W) { redraw(c, null); return; }
+      const idx = Math.max(0, Math.min(c.n - 1, Math.round(((x - c.pad.l) / c.W) * (c.n - 1))));
+      redraw(c, idx);
+    });
+    canvas.addEventListener('mouseleave', () => { const c = canvas._multi; if (c) redraw(c, null); });
+  }
 }
 
 function buildSummary(rows) {

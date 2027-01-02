@@ -220,7 +220,10 @@
     </div>
     <section class="consistency" id="consistency">
       <div class="cons-head">
-        <h3>Rolling consistency</h3>
+        <div class="cons-title">
+          <h3>Rolling consistency</h3>
+          <button id="consHowBtn" class="how-btn" type="button" aria-expanded="false" aria-controls="consHow" title="How to read this section">How to read this</button>
+        </div>
         <div class="cons-tools">
           <span id="consBadge" class="badge muted"></span>
           <div class="seg" id="consSpanSeg">
@@ -229,9 +232,22 @@
           </div>
         </div>
       </div>
+      <div class="cons-how" id="consHow" hidden>
+        <div class="cons-how-head"><b>How to read this section</b><span>Every score compares the fund with its category benchmark.</span></div>
+        <div class="cons-how-grid">
+          <p><b>Beat benchmark</b> — the share of rolling windows in which the fund's return was higher than the benchmark's. <code>159/161</code> means it won 159 of 161 windows. A score appears once at least 104 windows exist; before that you'll see <code>—</code>.</p>
+          <p><b>Up / Down markets</b> — the same test, but only for windows when the benchmark rose (Up) or fell (Down). Needs at least 30 such windows. Reported for 1Y, 3Y and 5Y.</p>
+          <p><b>Gap vs benchmark</b> — over the whole period: <em>return</em> = fund CAGR minus benchmark CAGR (positive is better); <em>risk</em> = fund volatility minus benchmark volatility (negative means the fund moved less).</p>
+          <p><b>Drawdown score (Ulcer)</b> — the share of weeks in the last 1 / 3 / 5 years when the fund's 13-week drawdown was smaller than the benchmark's. The Ulcer Index measures drawdown depth, so lower is better. Needs 52 weekly observations. It is a separate weekly measure, so a 5Y drawdown score can exist even when no complete 5Y rolling-return windows exist.</p>
+          <p><b>A rolling window</b> — one block of time of that length ending on a Friday. A 3Y row checks every 3-year block for which the fund has a complete 3-year history, so a newer fund's 3Y chart only begins once it is three years old. The chart is plotted at each window's end date.</p>
+          <p><b>Blank “—”</b> — not enough history yet, not a failure or a zero. Everything here describes past behaviour; it is not a forecast or investment advice.</p>
+        </div>
+      </div>
       <div id="consBody" class="cons-body"><span class="muted">Loading consistency…</span></div>
       <figure class="cons-chart" hidden>
-        <figcaption>Rolling return: fund vs benchmark <span id="consChartNote" class="muted"></span></figcaption>
+        <figcaption>Rolling return — fund vs benchmark <span id="consChartNote" class="muted"></span></figcaption>
+        <p class="chart-why" id="consChartWhy"></p>
+        <div class="chart-empty" id="consChartEmpty" hidden></div>
         <canvas id="consChart" height="220"></canvas>
         <div class="cmp-legend" id="consChartLegend"></div>
       </figure>

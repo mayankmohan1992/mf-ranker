@@ -78,6 +78,88 @@ function redrawForTheme() {
   }
 }
 
+/* ---------------- tooltips, date helpers & explainers ---------------- */
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function prettyDate(iso) {
+  if (!iso) return '—';
+  const parts = String(iso).slice(0, 10).split('-').map(Number);
+  const y = parts[0], m = parts[1], d = parts[2];
+  if (!y || !m || !d) return iso;
+  return `${d} ${MONTHS_SHORT[m - 1]} ${y}`;
+}
+function yearMonth(iso) {
+  const parts = String(iso).slice(0, 10).split('-').map(Number);
+  if (!parts[0] || !parts[1]) return iso || '';
+  return `${MONTHS_SHORT[parts[1] - 1]} ${parts[0]}`;
+}
+function addYearsISO(iso, years) {
+  const parts = String(iso).slice(0, 10).split('-').map(Number);
+  const d = new Date(Date.UTC(parts[0] + years, parts[1] - 1, parts[2]));
+  if (d.getUTCMonth() !== parts[1] - 1) d.setUTCDate(0);   // 29 Feb -> 28 Feb
+  return d.toISOString().slice(0, 10);
+}
+function firstNavInfo(s) {
+  const dates = (S.meta && S.meta.dates) || [];
+  const nav = s && s._series && s._series.nav;
+  if (!nav) return null;
+  const idx = nav.findIndex((v) => v !== null && v !== undefined);
+  return idx >= 0 && dates[idx] ? { idx, date: dates[idx] } : null;
+}
+
+let tipLayer = null;
+let tipAnchor = null;
+function tipTargetOf(e) {
+  return e && e.target && e.target.closest ? e.target.closest('[data-tip]') : null;
+}
+function positionTip() {
+  if (!tipLayer || !tipAnchor) return;
+  const r = tipAnchor.getBoundingClientRect();
+  const w = tipLayer.offsetWidth, h = tipLayer.offsetHeight;
+  let left = r.left + r.width / 2 - w / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  let top = r.top - h - 8;
+  if (top < 8) top = Math.min(r.bottom + 8, window.innerHeight - h - 8);
+  tipLayer.style.left = Math.max(8, left) + 'px';
+  tipLayer.style.top = Math.max(8, top) + 'px';
+}
+function showTip(anchor) {
+  if (!anchor || !anchor.dataset || !anchor.dataset.tip) return;
+  if (!tipLayer) {
+    tipLayer = document.createElement('div');
+    tipLayer.className = 'tip-layer';
+    tipLayer.setAttribute('role', 'tooltip');
+    document.body.appendChild(tipLayer);
+  }
+  if (tipAnchor === anchor && tipLayer.classList.contains('on')) { positionTip(); return; }
+  tipAnchor = anchor;
+  tipLayer.textContent = anchor.dataset.tip;
+  tipLayer.classList.add('on');
+  positionTip();
+}
+function hideTip() {
+  if (tipLayer) tipLayer.classList.remove('on');
+  tipAnchor = null;
+}
+function initTooltips() {
+  if (window.__mfTips) return;
+  window.__mfTips = true;
+  const over = (e) => { const t = tipTargetOf(e); if (t) showTip(t); };
+  document.addEventListener('mouseover', over);
+  document.addEventListener('mouseout', (e) => {
+    const t = tipTargetOf(e);
+    if (t && !t.contains(e.relatedTarget)) hideTip();
+  });
+  document.addEventListener('focusin', over);
+  document.addEventListener('focusout', (e) => { if (tipTargetOf(e)) hideTip(); });
+  document.addEventListener('click', (e) => {
+    const t = tipTargetOf(e);
+    if (t) showTip(t); else hideTip();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+  window.addEventListener('scroll', hideTip, true);
+  window.addEventListener('resize', hideTip);
+}
+
 /* ---------------- layout ---------------- */
 /* The topbar is sticky and wraps to two lines on narrow windows, so its height is
    measured rather than assumed: the sticky table header and the sidebar offset
@@ -93,6 +175,7 @@ window.addEventListener('load', syncTopbarHeight);
 async function boot() {
   syncTopbarHeight();
   applyTheme(currentTheme(), { persist: false });
+  initTooltips();
   if (window.ResizeObserver) {
     new ResizeObserver(syncTopbarHeight).observe(document.querySelector('.topbar'));
   }
@@ -221,6 +304,15 @@ async function boot() {
     themeSegEl.onclick = (e) => {
       const b = e.target.closest('button[data-theme]'); if (!b) return;
       if (b.dataset.theme !== currentTheme()) applyTheme(b.dataset.theme, { redraw: true });
+    };
+  }
+  const howBtn = $('consHowBtn'), howBox = $('consHow');
+  if (howBtn && howBox) {
+    howBtn.onclick = () => {
+      const open = howBox.hidden;
+      howBox.hidden = !open;
+      howBtn.setAttribute('aria-expanded', String(open));
+      hideTip();
     };
   }
   $('rankCsv').onclick = () => rankCsvExport();
@@ -729,28 +821,50 @@ function benchBadge(rt) {
     ? `index-fund NAV proxy${src.proxy_code ? ' · code ' + src.proxy_code : ''}` : (src.source || '');
   return `<span class="badge ${cls}" title="${title}">${code}${fb}</span>`;
 }
-function metricCell(m, title = '') {
+const MIN_RC_WINDOWS = 104;
+const MIN_UP_DOWN = 30;
+const MIN_ULCER_WEEKS = 52;
+
+/* Score cells always keep the wins/valid pair visible; when a score is withheld
+   (below the minimum sample), the sub-line says why instead of leaving a bare “—”. */
+function metricCell(m, title = '', opts = {}) {
   if (m === null || m === undefined) return `<span class="muted" title="${title || 'no score'}">—</span>`;
+  const compact = !!opts.compact;
+  const kind = opts.kind || 'consistency';
+  const min = opts.min || (kind === 'consistency' ? MIN_RC_WINDOWS : MIN_UP_DOWN);
   const s = m[0], w = m[1], n = m[2];
   if (s === null || s === undefined) {
-    return `<span class="muted" title="${title || qText('insufficient_windows')}">—<span class="sub">${w}/${n} windows</span></span>`;
+    const why = n ? `needs ${min}` : 'none yet';
+    const sub = compact ? `${w}/${n} · ${why}` : `${w}/${n} windows · ${why}`;
+    return `<span class="muted" title="${title || 'Not enough windows for a score yet'}">—</span><span class="sub">${sub}</span>`;
   }
   const cls = s >= 70 ? 'pos' : (s < 50 ? 'neg' : '');
-  return `<span class="${cls}">${s.toFixed(1)}%</span><span class="sub">${w}/${n}</span>`;
+  return `<span class="${cls}">${s.toFixed(1)}%</span><span class="sub">${w}/${n}${compact ? '' : ' windows'}</span>`;
 }
-function ulCell(u) {
-  if (!u) return '<span class="muted" title="needs 52 weekly Ulcer observations">—</span>';
+function ulCell(u, opts = {}) {
+  const compact = !!opts.compact;
+  if (!u) return '<span class="muted" title="Needs 52 weekly drawdown observations">—</span>';
   const s = u[0], n = u[1], f = u[2], b = u[3];
   if (s === null || s === undefined) {
-    return `<span class="muted" title="needs 52 weekly Ulcer observations">—<span class="sub">${n} weeks</span></span>`;
+    return `<span class="muted" title="Needs 52 weekly drawdown observations">—</span>`
+      + `<span class="sub">${n}w · needs ${MIN_ULCER_WEEKS}</span>`;
   }
   const cls = s >= 60 ? 'pos' : (s < 45 ? 'neg' : '');
-  return `<span class="${cls}">${s.toFixed(1)}%</span><span class="sub">${n}w · UI ${f} vs ${b}</span>`;
+  const sub = `${n}w · index ${f} vs ${b}`;
+  const tip = opts.title || `${n} weeks · median 13-week drawdown index ${f} (fund) vs ${b} (benchmark); lower is better`;
+  return `<span class="${cls}" title="${tip}">${s.toFixed(1)}%</span><span class="sub">${sub}</span>`;
 }
-function xCell(x) {
-  if (!x) return '<span class="muted" title="needs 12 monthly pairs">—</span>';
-  return `<span class="${x[0] >= 0 ? 'pos' : 'neg'}">${x[0] >= 0 ? '+' : ''}${x[0].toFixed(2)}</span>`
-    + `<span class="sub">vol ${x[1] >= 0 ? '+' : ''}${x[1].toFixed(2)}pp</span>`;
+function xCell(x, opts = {}) {
+  if (!x) {
+    return '<span class="muted" title="Needs 12 monthly pairs">—</span>'
+      + (opts.compact ? '' : '<span class="sub">needs 12 monthly pairs</span>');
+  }
+  const signed = (v) => (v >= 0 ? '+' : '') + v.toFixed(2);
+  const ret = `<span class="${x[0] >= 0 ? 'pos' : 'neg'}">${signed(x[0])} pp</span>`;
+  const risk = `<span>${signed(x[1])} pp</span>`;
+  if (opts.compact) return ret + `<span class="sub">risk ${signed(x[1])} pp</span>`;
+  return `<span class="xpair">${ret}<em>· return gap</em></span>`
+    + `<span class="sub xpair">${risk}<em>· risk gap</em></span>`;
 }
 function ixCell(ix, field, idx) {
   if (!ix || ix.q || !ix[field]) return '<span class="muted">—</span>';
@@ -856,17 +970,25 @@ function renderConsistency() {
   rows = rows.slice(0, S.n);
   S.lastRows = rows;
 
+  const tipC = 'Share of rolling windows in which the fund beat its benchmark. Needs at least 104 windows.';
+  const tipD = 'Share of 5-year windows in which the benchmark fell and the fund beat it. Needs at least 30 down-market windows.';
+  const tipU = 'Share of weeks over 5 years when the fund\'s 13-week drawdown was smaller than the benchmark\'s. Needs 52 weeks.';
   const head = isIndex
     ? `<tr><th class="selcol"><input type="checkbox" id="selAll" title="Select all visible" aria-label="Select all visible"></th>
        <th class="num">#</th><th class="sortable" data-sort="name">Scheme</th>
        <th class="sortable" data-sort="amc">Fund house</th><th>Benchmark</th>
-       <th class="num sortable" data-sort="te3">TE 3Y</th><th class="num sortable" data-sort="te5">TE 5Y</th>
-       <th class="num sortable" data-sort="td3">TD 3Y</th><th class="num sortable" data-sort="td5">TD 5Y</th><th>Top-10</th></tr>`
+       <th class="num sortable" data-sort="te3"><span class="th-tip" role="button" tabindex="0" data-tip="Tracking error over 3 years: how far the fund's monthly returns strayed from its index (annualised). Lower is better.">TE 3Y</span></th>
+       <th class="num sortable" data-sort="te5"><span class="th-tip" role="button" tabindex="0" data-tip="Tracking error over 5 years: how far the fund's monthly returns strayed from its index (annualised). Lower is better.">TE 5Y</span></th>
+       <th class="num sortable" data-sort="td3"><span class="th-tip" role="button" tabindex="0" data-tip="Tracking difference over 3 years: fund CAGR minus index CAGR. Positive means the fund beat the index.">TD 3Y</span></th>
+       <th class="num sortable" data-sort="td5"><span class="th-tip" role="button" tabindex="0" data-tip="Tracking difference over 5 years: fund CAGR minus index CAGR. Positive means the fund beat the index.">TD 5Y</span></th>
+       <th><span class="th-tip" role="button" tabindex="0" data-tip="In the top 10 on both tracking error and tracking difference for every tenure (1Y–5Y).">Top-10</span></th></tr>`
     : `<tr><th class="selcol"><input type="checkbox" id="selAll" title="Select all visible" aria-label="Select all visible"></th>
        <th class="num">#</th><th class="sortable" data-sort="name">Scheme</th>
        <th class="sortable" data-sort="amc">Fund house</th><th>Benchmark</th>
-       <th class="num sortable" data-sort="c3">Consistency 3Y</th><th class="num sortable" data-sort="c5">Consistency 5Y</th>
-       <th class="num sortable" data-sort="d5">Downside 5Y</th><th class="num sortable" data-sort="ul5">Ulcer 5Y</th></tr>`;
+       <th class="num sortable" data-sort="c3"><span class="th-tip" role="button" tabindex="0" data-tip="${tipC}">Consistency 3Y</span></th>
+       <th class="num sortable" data-sort="c5"><span class="th-tip" role="button" tabindex="0" data-tip="${tipC}">Consistency 5Y</span></th>
+       <th class="num sortable" data-sort="d5"><span class="th-tip" role="button" tabindex="0" data-tip="${tipD}">Downside 5Y</span></th>
+       <th class="num sortable" data-sort="ul5"><span class="th-tip" role="button" tabindex="0" data-tip="${tipU}">Ulcer 5Y</span></th></tr>`;
   $('tblHead').innerHTML = head;
   bindSelAll();
 
@@ -888,10 +1010,10 @@ function renderConsistency() {
         + `<td>${ix && ix.top10 ? '<span class="badge tri">top-10 all tenures</span>' : (ix && ix.q ? `<span class="muted" title="${qText(ix.q)}">—</span>` : '<span class="muted">—</span>')}</td>`;
     } else {
       const ul = rtUlCompact(s);
-      cells += `<td class="num">${metricCell(rtC(s, 2), rt.q ? qText(rt.q) : '')}</td>`
-        + `<td class="num">${metricCell(rtC(s, 4), rt.q ? qText(rt.q) : '')}</td>`
-        + `<td class="num">${metricCell(rtD(s, 2), 'benchmark downside windows')}</td>`
-        + `<td class="num">${ulCell(ul)}</td>`;
+      cells += `<td class="num">${metricCell(rtC(s, 2), rt.q ? qText(rt.q) : '', { compact: true })}</td>`
+        + `<td class="num">${metricCell(rtC(s, 4), rt.q ? qText(rt.q) : '', { compact: true })}</td>`
+        + `<td class="num">${metricCell(rtD(s, 2), 'benchmark downside windows', { compact: true, kind: 'updown' })}</td>`
+        + `<td class="num">${ulCell(ul, { compact: true })}</td>`;
     }
     tr.innerHTML = cells;
     tr.onclick = () => { S.sel = s.c; render(); openDetail(s); };
@@ -920,6 +1042,54 @@ async function loadBench(key) {
 }
 function fullRt(s) { return (s._series && s._series.rt) || s.rt || null; }
 
+function sipOutcomesHtml(s) {
+  const rs = s && s._series && s._series.rs;
+  if (!rs) return '';
+  const first = firstNavInfo(s);
+  const order = ['3Y', '5Y', '7Y'];
+  const pct = (v) => (v === null || v === undefined || !Number.isFinite(v)) ? '—'
+    : `<span class="${cls(v)}">${v >= 0 ? '+' : ''}${v.toFixed(1)}%</span>`;
+  const plain = (v) => (v === null || v === undefined || !Number.isFinite(v)) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+  const lines = [];
+  const limited = [];
+  let rows = '';
+  order.forEach((key) => {
+    const rec = rs[key];
+    const n = rec && rec.n ? rec.n : 0;
+    const years = parseInt(key, 10);
+    if (n > 0) {
+      if (rec.q === 'short_sample') limited.push(key);
+      rows += `<tr><td data-label="Held for">${key}</td>`
+        + `<td data-label="Start dates">${n}${rec.q === 'short_sample' ? ' <span class="badge">limited</span>' : ''}</td>`
+        + `<td data-label="Worst">${pct(rec.min)}</td>`
+        + `<td data-label="10th pct">${pct(rec.p10)}</td>`
+        + `<td data-label="Median">${pct(rec.p50)}</td>`
+        + `<td data-label="90th pct">${pct(rec.p90)}</td>`
+        + `<td data-label="Best">${pct(rec.max)}</td></tr>`;
+      lines.push(`<b>${key} SIPs</b> (${n} start${n === 1 ? '' : 's'}): median ${plain(rec.p50)}, ranging from ${plain(rec.min)} (worst) to ${plain(rec.max)} (best).`);
+    } else {
+      const end = first ? addYearsISO(first.date, years) : null;
+      const futureEnd = end && end > (S.meta.as_of || '');
+      rows += `<tr><td data-label="Held for">${key}<span class="sub">not enough history yet</span></td>`
+        + `<td data-label="Start dates">0</td><td data-label="Worst">—</td><td data-label="10th pct">—</td>`
+        + `<td data-label="Median">—</td><td data-label="90th pct">—</td><td data-label="Best">—</td></tr>`;
+      lines.push(`<b>${key} SIPs:</b> no complete window yet${futureEnd ? ` — the first one can finish around <b>${prettyDate(end)}</b>.` : '.'}`);
+    }
+  });
+  if (!rows) return '';
+  const limitedNote = limited.length
+    ? `<p class="cons-note"><b>Limited sample:</b> ${limited.join(' and ')} ${limited.length > 1 ? 'have' : 'has'} fewer than 36 start dates, so one start can skew the range. Treat these percentiles as indicative.</p>`
+    : '';
+  const sipTip = 'Each row holds a monthly SIP for a full 3, 5 or 7 years. There is one outcome for every quarter-start date (Jan, Apr, Jul, Oct) with a complete run. Worst = lowest annualised return (XIRR); Median = middle outcome; Best = highest. Limited means fewer than 36 start dates. Percentiles only — not an average.';
+  return `<div class="cons-block"><h4>Rolling SIP outcomes <button type="button" class="th-tip" data-tip="${sipTip}" aria-label="How to read Rolling SIP outcomes"></button></h4>`
+    + `<p class="cons-sub">If you had invested <b>₹1,000 a month on the 5th</b> for a full 3, 5 or 7 years, starting once each quarter (Jan, Apr, Jul, Oct), what annualised return (XIRR) would you have earned? Each start date is one outcome.</p>`
+    + '<div class="cons-scroll"><table class="cons-table stack"><thead><tr><th>Held for</th><th>Start dates</th><th>Worst</th><th>10th pct</th><th>Median</th><th>90th pct</th><th>Best</th></tr></thead><tbody>'
+    + rows + '</tbody></table></div>'
+    + limitedNote
+    + `<p class="cons-interp">${lines.join('<br>')}</p>`
+    + '</div>';
+}
+
 async function renderConsistencyDetail(s) {
   const box = $('consBody'); const badge = $('consBadge'); const note = $('consChartNote');
   if (!box) return;
@@ -928,6 +1098,9 @@ async function renderConsistencyDetail(s) {
   const hasMetric = !!(rt && rt.c);
   const tools = document.querySelector('#consistency .cons-tools');
   if (tools) tools.hidden = !hasMetric;
+  const howBtn = $('consHowBtn'), howBox = $('consHow');
+  if (howBtn) howBtn.hidden = !hasMetric;
+  if (howBox && !hasMetric) { howBox.hidden = true; if (howBtn) howBtn.setAttribute('aria-expanded', 'false'); }
   if (badge) {
     badge.hidden = !hasMetric;
     badge.innerHTML = hasMetric && rt.bk ? `${benchLabel(rt)} ${benchBadge(rt)}` : '';
@@ -951,68 +1124,158 @@ async function renderConsistencyDetail(s) {
     return;
   }
   const rows = (rt.c || []).map((c, idx) => ({ c, idx }));
-  let h = '<div class="cons-grid"><div class="cons-block"><h4>Rolling window consistency (fund vs benchmark)</h4>';
-  h += '<div class="cons-scroll"><table class="cons-table stack"><thead><tr><th>Tenure</th><th>Consistency</th><th>Upside</th><th>Downside</th><th>Excess ret / vol</th><th>Ulcer</th></tr></thead><tbody>';
+  const tips = {
+    period: 'Length of each rolling window: every block of this many years ending on a Friday.',
+    consistency: 'Share of rolling windows in which the fund returned more than its benchmark. A score appears once at least 104 windows exist; before that you see — and how many windows exist so far.',
+    up: 'Share of windows where the fund beat the benchmark, counting only windows in which the benchmark rose. Needs at least 30 such windows.',
+    down: 'Share of windows where the fund beat the benchmark, counting only windows in which the benchmark fell. Needs at least 30 such windows.',
+    gap: 'Return gap = fund CAGR minus benchmark CAGR over the whole period (positive is better). Risk gap = fund volatility minus benchmark volatility (negative means the fund moved less).',
+    ulcer: 'Share of weeks when the fund 13-week drawdown was smaller than the benchmark. The Ulcer Index measures drawdown depth; lower is better. Needs 52 weekly observations. It is measured over the last 1 / 3 / 5 years, so it can exist even without full 5Y rolling-return windows.',
+  };
+  const naTip = 'Reported for 1Y, 3Y and 5Y only.';
+  const showIndexBlock = !!ix;
+  let h = `<div class="cons-grid${showIndexBlock ? '' : ' solo'}"><div class="cons-block"><h4>Rolling window consistency (fund vs benchmark)</h4>`;
+  h += '<div class="cons-scroll"><table class="cons-table stack"><thead><tr>'
+    + `<th><button type="button" class="th-tip" data-tip="${tips.period}">Period</button></th>`
+    + `<th><button type="button" class="th-tip" data-tip="${tips.consistency}">Beat benchmark</button></th>`
+    + `<th><button type="button" class="th-tip" data-tip="${tips.up}">Up markets</button></th>`
+    + `<th><button type="button" class="th-tip" data-tip="${tips.down}">Down markets</button></th>`
+    + `<th><button type="button" class="th-tip" data-tip="${tips.gap}">Gap vs benchmark</button></th>`
+    + `<th><button type="button" class="th-tip" data-tip="${tips.ulcer}">Drawdown score</button></th>`
+    + '</tr></thead><tbody>';
+  const periodLbl = ['1Y', '2Y', '3Y', '4Y', '5Y'];
   for (const { c, idx } of rows) {
     const t = RT_TRIM.indexOf(idx);
     const u = t >= 0 && rt.u ? rt.u[t] : null;
     const d = t >= 0 && rt.d ? rt.d[t] : null;
     const ul = t >= 0 ? rtUlFull(s, t) : null;
     const x = rt.x ? rt.x[idx] : null;
-    h += `<tr><td data-label="Tenure">${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td>`
-      + `<td data-label="Consistency">${metricCell(c)}</td><td data-label="Upside">${t >= 0 ? metricCell(u, 'upside windows') : '<span class="muted">—</span>'}</td>`
-      + `<td data-label="Downside">${t >= 0 ? metricCell(d, 'downside windows') : '<span class="muted">—</span>'}</td>`
-      + `<td data-label="Excess ret / vol">${xCell(x)}</td><td data-label="Ulcer">${t >= 0 ? ulCell(ul) : '<span class="muted">—</span>'}</td></tr>`;
+    h += `<tr><td data-label="Period">${periodLbl[idx]}</td>`
+      + `<td data-label="Beat benchmark">${metricCell(c)}</td>`
+      + `<td data-label="Up markets">${t >= 0 ? metricCell(u, 'benchmark-up windows', { kind: 'updown' }) : `<span class="muted" title="${naTip}">—</span>`}</td>`
+      + `<td data-label="Down markets">${t >= 0 ? metricCell(d, 'benchmark-down windows', { kind: 'updown' }) : `<span class="muted" title="${naTip}">—</span>`}</td>`
+      + `<td data-label="Gap vs benchmark">${xCell(x)}</td>`
+      + `<td data-label="Drawdown score">${t >= 0 ? ulCell(ul) : `<span class="muted" title="${naTip}">—</span>`}</td></tr>`;
   }
   h += '</tbody></table></div>';
-  if (rt.p && (rt.p[0] || rt.p[1])) {
-    const pp = (arr) => arr ? `${arr[0].toFixed(1)} / ${arr[1].toFixed(1)} / ${arr[2].toFixed(1)} (min ${arr[3].toFixed(1)} · max ${arr[4].toFixed(1)})` : '—';
-    h += `<p class="cons-note"><b>Own rolling-return distribution</b> (no mean; p10 / p50 / p90):<br>`
-      + `3Y: ${pp(rt.p[0])} · 5Y: ${pp(rt.p[1])}</p>`;
-  }
-  if (s._series && s._series.rs) {
-    const rsRows = Object.entries(s._series.rs).map(([k, v]) => `${k}: ${v.n ? `n ${v.n}, p10 ${v.p10}, p50 ${v.p50}, p90 ${v.p90}, min ${v.min}, max ${v.max}${v.q ? ' (' + v.q + ')' : ''}` : (v.q || 'no windows')}`);
-    if (rsRows.length) h += `<p class="cons-note"><b>Rolling SIP summary</b> (monthly day 5, quarterly starts, XIRR distribution; no mean):<br>${rsRows.join('<br>')}</p>`;
-  }
-  h += `<p class="cons-note">Consistency = share of valid rolling windows where the fund return &gt; benchmark return. `
-    + `Upside/downside split excludes flat benchmark windows; Ulcer compares 13-week weekly drawdowns. `
-    + `Minimums: 104 windows for consistency/quantiles, 30 for upside/downside, 52 weeks for Ulcer. `
-    + `This is a historical description, not a probability of future outperformance.</p></div>`;
+  h += '<p class="cons-note"><b>How to read:</b> each score is the share of rolling windows the fund won against its benchmark. '
+    + '<b>—</b> means there is not enough history yet — it is not a zero or a failure. Open <b>How to read this</b> above for definitions. '
+    + 'Past behaviour only, not a forecast.</p></div>';
 
-  h += '<div class="cons-block">';
-  if (ix && !ix.q) {
-    h += `<h4>Index tracking${ix.g ? ` · group of ${ix.g}` : ''}${ix.top10 ? ' · top-10 all tenures' : ''}</h4>`;
-    h += '<div class="cons-scroll"><table class="cons-table stack"><thead><tr><th>Tenure</th><th>TE</th><th>TD</th><th>TE rank</th><th>TD rank</th></tr></thead><tbody>';
+  if (showIndexBlock) {
+    h += '<div class="cons-block">';
+    if (!ix.q) {
+      h += `<h4>Index tracking${ix.g ? ` · group of ${ix.g}` : ''}${ix.top10 ? ' · top-10 all tenures' : ''}</h4>`;
+    const ixTips = {
+      te: 'Tracking error: annualised volatility of monthly fund-minus-index returns. Lower is better.',
+      td: 'Tracking difference: fund CAGR minus index CAGR. Positive means the fund beat the index.',
+    };
+    h += '<div class="cons-scroll"><table class="cons-table stack"><thead><tr><th>Period</th>'
+      + `<th><button type="button" class="th-tip" data-tip="${ixTips.te}">TE</button></th>`
+      + `<th><button type="button" class="th-tip" data-tip="${ixTips.td}">TD</button></th>`
+      + '<th><button type="button" class="th-tip" data-tip="Rank within the tracked-index group on tracking error. Lower rank number is better.">TE rank</button></th>'
+      + '<th><button type="button" class="th-tip" data-tip="Rank within the tracked-index group on tracking difference. Lower rank number is better.">TD rank</button></th></tr></thead><tbody>';
     for (let idx = 0; idx < 5; idx++) {
-      h += `<tr><td data-label="Tenure">${['1Y', '2Y', '3Y', '4Y', '5Y'][idx]}</td><td data-label="TE">${ix.te[idx] === null ? '—' : ix.te[idx].toFixed(2) + '%'}</td>`
+      h += `<tr><td data-label="Period">${periodLbl[idx]}</td><td data-label="TE">${ix.te[idx] === null ? '—' : ix.te[idx].toFixed(2) + '%'}</td>`
         + `<td data-label="TD">${ix.td[idx] === null ? '—' : (ix.td[idx] >= 0 ? '+' : '') + ix.td[idx].toFixed(2) + '%'}</td>`
         + `<td data-label="TE rank">${ix.rk && ix.rk[idx] ? '#' + ix.rk[idx] : '—'}</td><td data-label="TD rank">${ix.rkd && ix.rkd[idx] ? '#' + ix.rkd[idx] : '—'}</td></tr>`;
     }
-    h += `</tbody></table></div><p class="cons-note">TE = stdev of monthly fund-minus-index returns × √12; `
-      + `TD = fund CAGR − index CAGR. Source: ${ix.src === 'tri' ? 'official TRI' : 'index-fund NAV'}. `
-      + `Lower TE/TD rank is better; a positive TD is a red flag.</p>`;
-  } else {
-    h += `<h4>Index tracking</h4><p class="cons-note">${ix ? qText(ix.q) : 'Not an index fund.'}</p>`;
+      h += `</tbody></table></div><p class="cons-note"><b>TE</b> = tracking error (annualised volatility of monthly fund-minus-index returns; lower is better). `
+        + `<b>TD</b> = tracking difference (fund CAGR − index CAGR; positive means the fund beat the index). `
+        + `Source: ${ix.src === 'tri' ? 'official TRI' : 'index-fund NAV'}.</p>`;
+    } else {
+      h += `<h4>Index tracking</h4><p class="cons-note">${qText(ix.q)}</p>`;
+    }
+    h += '</div>';
   }
-  h += '</div></div>';
+  h += '</div>';
+
+  let extra = '';
+  if (rt.p && (rt.p[0] || rt.p[1])) {
+    const distTip = 'The fund\'s own annualised return for every completed 3-year and 5-year rolling window, shown as a range. Worst = lowest return; 10th percentile = only 10% of windows were lower; Median = middle outcome; 90th percentile = only 10% were higher; Best = highest. There is no average.';
+    extra += `<div class="cons-block"><h4>Own rolling-return distribution <button type="button" class="th-tip" data-tip="${distTip}" aria-label="How to read Own rolling-return distribution"></button></h4>`
+      + '<p class="cons-sub">The fund\'s own annualised returns over each completed 3-year or 5-year rolling window — not compared with the benchmark. Each column is a percentile across those windows; there is no average.</p>'
+      + '<div class="cons-scroll"><table class="cons-table stack"><thead><tr><th>Window</th><th>Worst</th><th>10th pct</th><th>Median</th><th>90th pct</th><th>Best</th></tr></thead><tbody>';
+    [['3Y', rt.p[0]], ['5Y', rt.p[1]]].forEach(([label, arr]) => {
+      const val = (v) => v === null || v === undefined ? '—' : `<span class="${cls(v)}">${v >= 0 ? '+' : ''}${v.toFixed(1)}%</span>`;
+      if (!arr) {
+        extra += `<tr><td data-label="Window">${label}<span class="sub">not enough windows yet</span></td>`
+          + '<td data-label="Worst">—</td><td data-label="10th pct">—</td><td data-label="Median">—</td><td data-label="90th pct">—</td><td data-label="Best">—</td></tr>';
+        return;
+      }
+      extra += `<tr><td data-label="Window">${label}</td><td data-label="Worst">${val(arr[3])}</td><td data-label="10th pct">${val(arr[0])}</td>`
+        + `<td data-label="Median">${val(arr[1])}</td><td data-label="90th pct">${val(arr[2])}</td><td data-label="Best">${val(arr[4])}</td></tr>`;
+    });
+    extra += '</tbody></table></div></div>';
+  }
+  if (s._series && s._series.rs) extra += sipOutcomesHtml(s);
+  if (extra) h += `<div class="cons-extra">${extra}</div>`;
+
   box.innerHTML = h;
   await drawConsistencyDetail(s);
 }
 
 function clearConsChart() {
-  const c = $('consChart'); if (c) { const ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); }
-  const leg = $('consChartLegend'); if (leg) leg.innerHTML = '';
+  const c = $('consChart'); if (c) { c.hidden = false; const ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); }
+  const leg = $('consChartLegend'); if (leg) { leg.innerHTML = ''; leg.hidden = false; }
+  const box = $('consChartEmpty'); if (box) { box.hidden = true; box.innerHTML = ''; }
+  const why = $('consChartWhy'); if (why) why.textContent = '';
+  const note = $('consChartNote'); if (note) note.textContent = '';
   const fig = document.querySelector('#consistency .cons-chart'); if (fig) fig.hidden = true;
+}
+function showConsChartCanvas() {
+  const c = $('consChart'); if (c) c.hidden = false;
+  const leg = $('consChartLegend'); if (leg) leg.hidden = false;
+  const box = $('consChartEmpty'); if (box) { box.hidden = true; box.innerHTML = ''; }
+  const fig = document.querySelector('#consistency .cons-chart'); if (fig) fig.hidden = false;
+}
+function showConsChartEmpty(title, bodyHtml) {
+  const fig = document.querySelector('#consistency .cons-chart'); if (!fig) return;
+  fig.hidden = false;
+  const c = $('consChart'); if (c) c.hidden = true;
+  const leg = $('consChartLegend'); if (leg) { leg.hidden = true; leg.innerHTML = ''; }
+  const why = $('consChartWhy'); if (why) why.textContent = '';
+  const box = $('consChartEmpty');
+  if (box) { box.hidden = false; box.innerHTML = `<b>${title}</b><span>${bodyHtml}</span>`; }
+}
+function emptyRollingReason(s, bench, years) {
+  const dates = S.meta.dates || [];
+  const nav = s._series.nav || [];
+  const fi = nav.findIndex((v) => v !== null && v !== undefined);
+  if (fi < 0) return { title: `No ${years}-year rolling windows`, body: 'This fund has no weekly NAV observations in the data.' };
+  const fundStart = dates[fi];
+  const bl = (bench && bench.levels) || [];
+  const bi = bl.findIndex((v) => v !== null && v !== undefined);
+  const benchStart = bi >= 0 ? dates[bi] : null;
+  const fundLater = !benchStart || fundStart >= benchStart;
+  const later = fundLater ? fundStart : benchStart;
+  const who = fundLater ? 'fund’s NAV history' : 'benchmark’s history';
+  const possible = addYearsISO(later, years);
+  const asOf = S.meta.as_of || dates[dates.length - 1] || '';
+  if (possible > asOf) {
+    return {
+      title: `No ${years}-year rolling windows yet`,
+      body: `The ${who} starts on <b>${prettyDate(later)}</b>. A ${years}-year rolling window needs ${years} full years of returns, so the first one can end around <b>${prettyDate(possible)}</b>. The latest data is ${prettyDate(asOf)}.`,
+    };
+  }
+  return {
+    title: `No ${years}-year rolling windows yet`,
+    body: `History is long enough, but there is no continuous ${years}-year stretch without missing weekly NAV or benchmark observations, which a rolling window needs.`,
+  };
 }
 
 async function drawConsistencyDetail(s) {
-  const rt = fullRt(s); const note = $('consChartNote'); const leg = $('consChartLegend');
+  const rt = fullRt(s); const note = $('consChartNote'); const leg = $('consChartLegend'); const why = $('consChartWhy');
   if (!rt || !rt.bk || !s._series || !s._series.nav) { clearConsChart(); return; }
   const bench = await loadBench(rt.bk);
-  if (!bench) { clearConsChart(); if (note) note.textContent = 'benchmark series unavailable'; return; }
   if (S.sel !== s.c) return;
-  const dates = S.meta.dates;
   const years = S.consSpan === '5Y' ? 5 : 3;
+  if (!bench) {
+    showConsChartEmpty('Benchmark series unavailable', 'The benchmark needed for this comparison could not be loaded, so no rolling chart can be drawn.');
+    if (note) note.textContent = 'benchmark unavailable';
+    return;
+  }
+  const dates = S.meta.dates;
   const nav = s._series.nav; const blevels = bench.levels;
   const times = dates.map((d) => Date.parse(d + 'T00:00:00Z') / 86400000);
   const pref = [0];
@@ -1027,17 +1290,32 @@ async function drawConsistencyDetail(s) {
     const rb = (Math.pow(blevels[i] / blevels[j], 365.25 / days) - 1) * 100;
     ptsF.push({ label: dates[i], v: rf }); ptsB.push({ label: dates[i], v: rb }); spreads.push(rf - rb);
   }
-  if (!ptsF.length) { clearConsChart(); if (note) note.textContent = 'not enough overlapping weekly history'; return; }
-  const fig = document.querySelector('#consistency .cons-chart'); if (fig) fig.hidden = false;
+  if (!ptsF.length) {
+    const reason = emptyRollingReason(s, bench, years);
+    showConsChartEmpty(reason.title, reason.body);
+    if (note) note.textContent = `0 ${years}-year rolling windows`;
+    return;
+  }
+  showConsChartCanvas();
   const ct = chartTokens();
+  const benchName = (bench.label || 'Benchmark').replace(/\s+TRI$/, '');
   drawMulti($('consChart'), [
     { name: 'Fund', color: ct.series, pts: ptsF },
-    { name: 'Benchmark', color: ct.series2, pts: ptsB },
-  ]);
+    { name: benchName, color: ct.series2, pts: ptsB },
+  ], { tipPrefix: `${years}Y window ending`, tipFmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + '%' });
   const above = spreads.filter((x) => x > 0).length;
   const mn = Math.min(...spreads), mx = Math.max(...spreads);
-  if (note) note.textContent = `${years}Y rolling · ${ptsF.length} windows · fund above benchmark ${(100 * above / ptsF.length).toFixed(1)}% · spread ${mn.toFixed(2)} to +${mx.toFixed(2)} pp`;
-  if (leg) leg.innerHTML = '<span><i style="background:var(--chart-series-1)"></i>fund</span><span><i style="background:var(--chart-series-2)"></i>benchmark</span>';
+  const sign = (v) => (v >= 0 ? '+' : '') + v.toFixed(2);
+  if (note) {
+    note.textContent = `${years}Y rolling · ${ptsF.length} weekly windows ending ${yearMonth(ptsF[0].label)} → ${yearMonth(ptsF[ptsF.length - 1].label)} · fund ahead in ${(100 * above / ptsF.length).toFixed(1)}% · return gap ${sign(mn)} to ${sign(mx)} pp`;
+  }
+  if (why) {
+    const first = firstNavInfo(s);
+    why.textContent = first
+      ? `Plotted by window end date. The earliest ${years}-year window in this chart ends ${prettyDate(ptsF[0].label)}; the fund’s available NAV history starts ${prettyDate(first.date)} — a ${years}-year window needs ${years} full years of it.`
+      : `Plotted by window end date, not start date: each point is the annualised return of the ${years} years ending on that date.`;
+  }
+  if (leg) leg.innerHTML = `<span><i style="background:var(--chart-series-1)"></i>Fund</span><span><i style="background:var(--chart-series-2)"></i>${benchName}</span>`;
 }
 
 function upperBound(arr, target) {

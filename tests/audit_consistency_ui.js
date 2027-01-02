@@ -180,7 +180,40 @@ function containsCell(text, expected) { return norm(text).includes(norm(expected
     await ctx2.close();
   }
 
-  console.log(fails.length ? 'FAIL\n' + fails.join('\n') : `PASS UI audit: ${rows.length} consistency rows, detail, chart, index TE/TD, share URL, compare, responsive 390/320`);
+  // ---- newer fund: readable consistency/SIP blocks, explainer and 5Y empty state ----
+  await page.goto(base + '/?cat=large-cap-fund&view=consistency&n=500', { waitUntil: 'networkidle' });
+  await page.waitForSelector('#rows tr'); await page.waitForTimeout(300);
+  const woRow = page.locator('#rows tr').filter({ has: page.locator('input[data-code="150797"]') }).first();
+  if (await woRow.count()) {
+    await woRow.click(); await page.waitForSelector('#consBody table'); await page.waitForTimeout(800);
+    const cap3 = await page.evaluate(() => ({
+      note: document.querySelector('#consChartNote').innerText,
+      why: document.querySelector('#consChartWhy').innerText,
+      head: document.querySelector('#consBody .cons-table thead').innerText,
+      body: document.querySelector('#consBody').innerText,
+    }));
+    check(/windows/.test(cap3.note), '3Y chart note missing window count');
+    check(/window end date/.test(cap3.why) && /NAV history starts/.test(cap3.why), '3Y chart does not explain window-end plotting');
+    check(/beat benchmark/i.test(cap3.head) && /drawdown score/i.test(cap3.head), 'consistency table headers not in plain language');
+    check(cap3.body.includes('Rolling SIP outcomes') && /median/.test(cap3.body), 'rolling SIP outcomes block missing');
+    check(/not enough history yet/i.test(cap3.body), 'SIP no-history wording missing');
+    await page.click('#consHowBtn'); await page.waitForTimeout(150);
+    check(await page.locator('#consHow').isVisible(), 'consistency how-to explainer did not open');
+    check((await page.locator('#consHow').innerText()).includes('Beat benchmark'), 'consistency explainer missing definitions');
+    await page.click('#consHowBtn');
+    await page.click('#consSpanSeg button[data-cons="5Y"]'); await page.waitForTimeout(500);
+    const empty5 = await page.evaluate(() => ({
+      figVisible: !document.querySelector('.cons-chart').hidden,
+      emptyVisible: !document.querySelector('#consChartEmpty').hidden,
+      canvasHidden: document.querySelector('#consChart').hidden,
+      text: document.querySelector('#consChartEmpty').innerText,
+    }));
+    check(empty5.figVisible && empty5.emptyVisible && empty5.canvasHidden, '5Y empty state should stay visible instead of hiding the chart');
+    check(/starts on/.test(empty5.text) && /5-year/.test(empty5.text), '5Y empty state does not explain the missing history');
+    await page.click('#closeModal');
+  }
+
+  console.log(fails.length ? 'FAIL\n' + fails.join('\n') : `PASS UI audit: ${rows.length} consistency rows, detail, chart, index TE/TD, share URL, compare, responsive 390/320, 5Y empty state`);
   await browser.close(); server.close();
   process.exit(fails.length ? 1 : 0);
 })();

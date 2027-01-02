@@ -318,11 +318,13 @@ measured payload cost behind each: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## ◆ Design
 
-The interface follows the **ArtCraft** design language (the Craft app suite): flat near-black
-surfaces (`#121316` page, `#101014` panel, `#1e1f22` controls), white/15 hairline borders, square
-surfaces with 3px pressable controls, Archivo display type, Geist Mono HUD labels and one
-electric-blue accent. No glass, blur or gradients — depth comes from stepped surfaces and
-hairlines. Fonts ship locally under the SIL Open Font License; see [`NOTICE.md`](NOTICE.md).
+The interface follows the **ArtCraft** design language (the Craft app suite) in both of its
+themes. **Light is the default** — white page, `#f8f8f8` panels, `#eeeeef` controls, `#111827`
+ink — and the header's **Light / Dark** switch stores the dark theme (near-black `#121316` page,
+`#101014` panel, warm off-white ink) in localStorage. Both use hairline borders, square surfaces
+with 3px pressable controls, Archivo display type, Geist Mono HUD labels and one electric-blue
+accent. No glass, blur or gradients — depth comes from stepped surfaces and hairlines. Fonts ship
+locally under the SIL Open Font License; see [`NOTICE.md`](NOTICE.md).
 
 ---
 

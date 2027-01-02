@@ -7,12 +7,18 @@ let CMP_ROWS = [];
 let CMP_VIEW = null;
 const CMP_HIDDEN = new Set();
 
-/* ArtCraft palette: accent blue, aquamarine, amber, apple, prompt violet,
-   object orange, magenta, cyan, then the softer tints for larger sets. */
-const PALETTE = ['#74aaff', '#1cb6be', '#ffde67', '#64c46b', '#ad7ef9',
+/* ArtCraft palette. Dark uses the bright accent tints (blue, aquamarine,
+   amber, apple, prompt violet, …); light uses the same hues at 600–700 so a
+   thin line still reads on white. */
+const PALETTE_DARK = ['#74aaff', '#1cb6be', '#ffde67', '#64c46b', '#ad7ef9',
   '#ea8e5a', '#d460a6', '#38d3d8', '#8ec7ff', '#98dd9d',
   '#f2f1ee', '#62e4e6', '#ffd98a', '#aef3f3', '#c5edc7',
   '#efdcdc', '#c7e8dc', '#e2c0bf', '#d19b9c', '#9aa0ad'];
+const PALETTE_LIGHT = ['#1b63f5', '#1c7682', '#d97706', '#286d2e', '#7c3aed',
+  '#ea580c', '#db2777', '#0891b2', '#4f46e5', '#65a30d',
+  '#475569', '#0f766e', '#ca8a04', '#9333ea', '#be123c',
+  '#0369a1', '#059669', '#c2410c', '#c026d3', '#4b5563'];
+function comparePalette() { return isDarkTheme() ? PALETTE_DARK : PALETTE_LIGHT; }
 
 function catSlug(code) {
   const hit = (S.lookup || []).find((x) => x[0] === code);
@@ -166,7 +172,8 @@ function drawCompareChart(rows, startIdx, endIdx) {
   rows.forEach((r, i) => {
     const g = growth(r, startIdx, endIdx);
     if (!g) return;
-    lines.push({ name: r.dn || r.n, color: PALETTE[i % PALETTE.length], pts: g.pts, code: r.c, coverage: g.coverage });
+    const pal = comparePalette();
+    lines.push({ name: r.dn || r.n, color: pal[i % pal.length], pts: g.pts, code: r.c, coverage: g.coverage });
   });
   drawMulti(canvas, lines.filter((l) => !CMP_HIDDEN.has(l.code)));
 
@@ -197,12 +204,13 @@ function drawMulti(canvas, lines) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
 
+  const ct = chartTokens();
   const pad = { l: 58, r: 12, t: 12, b: 24 };
   const W = cssW - pad.l - pad.r, H = cssH - pad.t - pad.b;
   const vals = [];
   lines.forEach((l) => l.pts.forEach((p) => { if (p.v !== null) vals.push(p.v); }));
   if (!vals.length) {
-    ctx.fillStyle = 'rgba(242,241,238,.45)'; ctx.font = '12px "Geist Mono", ui-monospace, monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = ct.axis; ctx.font = '12px ' + ct.font; ctx.textAlign = 'center';
     ctx.fillText('No overlapping data', cssW / 2, cssH / 2);
     return;
   }
@@ -213,12 +221,12 @@ function drawMulti(canvas, lines) {
   const xOf = (i) => pad.l + (n <= 1 ? W / 2 : (i / (n - 1)) * W);
   const yOf = (v) => pad.t + (1 - (v - yMin) / (yMax - yMin)) * H;
 
-  ctx.font = '10px "Geist Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle';
+  ctx.font = '10px ' + ct.font; ctx.textBaseline = 'middle';
   for (let t = 0; t <= 4; t++) {
     const v = yMin + ((yMax - yMin) * t) / 4;
     const y = yOf(v);
-    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
-    ctx.fillStyle = 'rgba(242,241,238,.5)'; ctx.textAlign = 'right';
+    ctx.strokeStyle = ct.grid; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + W, y); ctx.stroke();
+    ctx.fillStyle = ct.axis; ctx.textAlign = 'right';
     ctx.fillText(Math.round(v).toLocaleString('en-IN'), pad.l - 6, y);
   }
   const step = Math.max(1, Math.floor(n / 5));
@@ -227,7 +235,7 @@ function drawMulti(canvas, lines) {
     const lab = lines[0].pts[i].label.slice(0, 7);
     const tw = ctx.measureText(lab).width;
     const tx = Math.max(tw / 2 + 2, Math.min(cssW - tw / 2 - 2, xOf(i)));
-    ctx.fillStyle = 'rgba(242,241,238,.5)';
+    ctx.fillStyle = ct.axis;
     ctx.fillText(lab, tx, cssH - pad.b + 6);
   }
 
@@ -321,7 +329,8 @@ function buildCorrelation(rows, startIdx, endIdx) {
       const c = i === j ? 1 : corr(i, j);
       if (c === null) { h += '<td class="num muted">—</td>'; return; }
       const op = Math.max(0, Math.min(1, Math.abs(c)));
-      h += `<td class="num" style="background:rgba(116,170,255,${(op * 0.3).toFixed(2)})">${c.toFixed(2)}</td>`;
+      const heat = isDarkTheme() ? `rgba(116,170,255,${(op * 0.3).toFixed(2)})` : `rgba(45,129,255,${(op * 0.18).toFixed(2)})`;
+      h += `<td class="num" style="background:${heat}">${c.toFixed(2)}</td>`;
     });
     h += '</tr>';
   });
@@ -417,6 +426,16 @@ function copyText(text) {
   }
 }
 
+
+/* redraw charts, legend chips and the correlation heat when the theme flips */
+function refreshCompareTheme() {
+  if (!CMP_VIEW || !$('cmpView') || $('cmpView').hidden) return;
+  drawCompareChart(CMP_VIEW.rows, CMP_VIEW.startIdx, CMP_VIEW.endIdx);
+  buildSummary(CMP_VIEW.rows);
+  buildCalendar(CMP_VIEW.rows);
+  buildCorrelation(CMP_VIEW.rows, CMP_VIEW.startIdx, CMP_VIEW.endIdx);
+  buildConsistency(CMP_VIEW.rows);
+}
 
 /* keep the multi-line chart crisp when a phone rotates or the window resizes */
 let _cmpResizeTimer = null;

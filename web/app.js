@@ -17,6 +17,67 @@ const fmtPct = (v) => (v === null || v === undefined) ? '—' : (v > 0 ? '+' : '
 const cls = (v) => v === null || v === undefined ? 'muted' : (v > 0 ? 'pos' : v < 0 ? 'neg' : 'muted');
 const fmtNav = (v) => v === null || v === undefined ? '—' : v.toFixed(2);
 
+/* ---------------- theme & chart tokens ----------------
+   Colours for the canvas charts are read from the CSS custom properties, so a
+   light/dark switch only has to redraw — there is no second palette in JS for
+   the single-series charts. */
+const THEME_KEY = 'mf-theme';
+function currentTheme() { return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }
+function isDarkTheme() { return currentTheme() === 'dark'; }
+function cssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+function chartTokens() {
+  return {
+    axis: cssVar('--chart-axis', 'rgba(242,241,238,.5)'),
+    grid: cssVar('--chart-grid', 'rgba(255,255,255,.08)'),
+    series: cssVar('--chart-series-1', '#74aaff'),
+    series2: cssVar('--chart-series-2', '#f2f1ee'),
+    muted: cssVar('--chart-muted', '#8f939c'),
+    rank: cssVar('--chart-rank', '#9aa0ad'),
+    crosshair: cssVar('--chart-crosshair', 'rgba(255,255,255,.3)'),
+    tipBg: cssVar('--chart-tip-bg', '#101014'),
+    tipBorder: cssVar('--chart-tip-border', 'rgba(255,255,255,.28)'),
+    tipFg: cssVar('--chart-tip-fg', '#f2f1ee'),
+    font: '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  };
+}
+function applyTheme(theme, opts = {}) {
+  const t = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', t === 'dark' ? '#121316' : '#ffffff');
+  const seg = document.getElementById('themeSeg');
+  if (seg) {
+    [...seg.children].forEach((b) => {
+      const on = b.dataset.theme === t;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  if (opts.persist !== false) {
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* storage disabled */ }
+  }
+  if (opts.redraw) redrawForTheme();
+}
+function redrawForTheme() {
+  if (!S.meta) return;
+  render();
+  if (!$('modal').hidden && S.sel) {
+    const cur = S.cat && S.cat.schemes.find((x) => x.c === S.sel);
+    if (cur && cur._series) {
+      drawDetail(cur);
+      renderSip(cur);
+      renderConsistencyDetail(cur);
+    }
+  }
+  if (typeof CMP_VIEW !== 'undefined' && CMP_VIEW && !$('cmpView').hidden
+      && typeof refreshCompareTheme === 'function') {
+    refreshCompareTheme();
+  }
+}
+
 /* ---------------- layout ---------------- */
 /* The topbar is sticky and wraps to two lines on narrow windows, so its height is
    measured rather than assumed: the sticky table header and the sidebar offset
@@ -31,6 +92,7 @@ window.addEventListener('load', syncTopbarHeight);
 /* ---------------- boot ---------------- */
 async function boot() {
   syncTopbarHeight();
+  applyTheme(currentTheme(), { persist: false });
   if (window.ResizeObserver) {
     new ResizeObserver(syncTopbarHeight).observe(document.querySelector('.topbar'));
   }
@@ -154,6 +216,13 @@ async function boot() {
     S.preset = p === 'clear' ? null : p;
     render();
   };
+  const themeSegEl = $('themeSeg');
+  if (themeSegEl) {
+    themeSegEl.onclick = (e) => {
+      const b = e.target.closest('button[data-theme]'); if (!b) return;
+      if (b.dataset.theme !== currentTheme()) applyTheme(b.dataset.theme, { redraw: true });
+    };
+  }
   $('rankCsv').onclick = () => rankCsvExport();
   $('rankShare').onclick = () => shareRankLink();
   $('methodBtn').onclick = () => openMethod();
@@ -440,7 +509,8 @@ function drawDetail(scheme) {
   const navPts = [];
   for (let i = from; i < dates.length; i++) navPts.push({ label: dates[i], v: ser.nav[i] });
   $('navSpanLabel').textContent = `${dates[from]} → ${dates[dates.length - 1]} · weekly closes`;
-  drawChart($('navChart'), navPts, { color: '#74aaff', fill: true, fillColor: '116,170,255', fmt: fmtNav, unit: '₹' });
+  const ct = chartTokens();
+  drawChart($('navChart'), navPts, { color: ct.series, fill: true, fmt: fmtNav, unit: '₹' });
 
   // rank series on the selected basis
   const rDates = S.meta.rank_dates;
@@ -459,7 +529,7 @@ function drawDetail(scheme) {
   $('rankSpanLabel').textContent = `${picked.length} ${S.basis} points · ${currentWindowLabel()} rank`;
   $('rankAxisNote').textContent = ' (rank 1 at top)';
   drawChart($('rankChart'), clean, {
-    color: '#9aa0ad', invert: true, minY: bestPossible, maxY: maxRank,
+    color: ct.rank, invert: true, minY: bestPossible, maxY: maxRank,
     fmt: (v) => '#' + Math.round(v), unit: '',
   });
 }
@@ -493,12 +563,13 @@ function drawChart(canvas, points, opts) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
+  const ct = chartTokens();
 
   const pad = { l: 46, r: 10, t: 10, b: 20 };
   const W = cssW - pad.l - pad.r, H = cssH - pad.t - pad.b;
   const vals = points.map((p) => p.v).filter((v) => v !== null);
   if (!vals.length) {
-    ctx.fillStyle = 'rgba(242,241,238,.45)'; ctx.font = '12px "Geist Mono", ui-monospace, monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = ct.axis; ctx.font = '12px ' + ct.font; ctx.textAlign = 'center';
     ctx.fillText('No data for this window', cssW / 2, cssH / 2);
     return;
   }
@@ -515,20 +586,20 @@ function drawChart(canvas, points, opts) {
   };
 
   // grid + y labels
-  ctx.font = '10px "Geist Mono", ui-monospace, monospace'; ctx.textBaseline = 'middle';
+  ctx.font = '10px ' + ct.font; ctx.textBaseline = 'middle';
   const ticks = 4;
   for (let i = 0; i <= ticks; i++) {
     const v = yMin + ((yMax - yMin) * i) / ticks;
     const y = yOf(v);
-    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = ct.grid; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad.l, y + 0.5); ctx.lineTo(pad.l + W, y + 0.5); ctx.stroke();
-    ctx.fillStyle = 'rgba(242,241,238,.5)'; ctx.textAlign = 'right';
+    ctx.fillStyle = ct.axis; ctx.textAlign = 'right';
     ctx.fillText(opts.fmt ? opts.fmt(v) : v.toFixed(1), pad.l - 6, y);
   }
 
   // x labels
   const nLab = Math.min(5, points.length);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(242,241,238,.5)';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = ct.axis;
   for (let i = 0; i < nLab; i++) {
     const idx = Math.round((i / Math.max(1, nLab - 1)) * (points.length - 1));
     const lab = points[idx].label || '';
@@ -540,7 +611,6 @@ function drawChart(canvas, points, opts) {
 
   // area: a flat low-alpha wash under the line (no gradients in this system)
   if (opts.fill) {
-    const rgb = opts.fillColor || '116,170,255';
     ctx.beginPath();
     let started = false;
     points.forEach((p, i) => {
@@ -552,7 +622,7 @@ function drawChart(canvas, points, opts) {
     const firstIdx = points.map((p) => p.v !== null).indexOf(true);
     if (started) {
       ctx.lineTo(xOf(lastIdx), pad.t + H); ctx.lineTo(xOf(firstIdx), pad.t + H); ctx.closePath();
-      ctx.fillStyle = `rgba(${rgb},.1)`; ctx.fill();
+      ctx.save(); ctx.globalAlpha = 0.12; ctx.fillStyle = opts.color || ct.series; ctx.fill(); ctx.restore();
     }
   }
 
@@ -583,17 +653,18 @@ function drawChart(canvas, points, opts) {
       const p = c.points[idx]; if (!p || p.v === null) return;
       drawChart(canvas, c.points, c.opts);
       const ctx2 = canvas.getContext('2d');
+      const tip = chartTokens();
       ctx2.save();
-      ctx2.strokeStyle = 'rgba(255,255,255,.3)'; ctx2.setLineDash([3, 3]);
+      ctx2.strokeStyle = tip.crosshair; ctx2.setLineDash([3, 3]);
       ctx2.beginPath(); ctx2.moveTo(c.xOf(idx), c.pad.t); ctx2.lineTo(c.xOf(idx), c.pad.t + c.H); ctx2.stroke();
       ctx2.restore();
       const txt = `${p.label}  ${c.opts.fmt ? c.opts.fmt(p.v) : p.v}`;
-      ctx2.font = '11px "Geist Mono", ui-monospace, monospace';
+      ctx2.font = '11px ' + tip.font;
       const w = ctx2.measureText(txt).width + 12;
       let bx = c.xOf(idx) + 8; if (bx + w > c.cssW) bx = c.xOf(idx) - w - 8;
-      ctx2.fillStyle = '#101014'; ctx2.strokeStyle = 'rgba(255,255,255,.28)';
+      ctx2.fillStyle = tip.tipBg; ctx2.strokeStyle = tip.tipBorder;
       ctx2.beginPath(); ctx2.roundRect(bx, c.pad.t + 4, w, 20, 2); ctx2.fill(); ctx2.stroke();
-      ctx2.fillStyle = '#f2f1ee'; ctx2.textAlign = 'left'; ctx2.textBaseline = 'middle';
+      ctx2.fillStyle = tip.tipFg; ctx2.textAlign = 'left'; ctx2.textBaseline = 'middle';
       ctx2.fillText(txt, bx + 6, c.pad.t + 14);
     });
   }
@@ -958,14 +1029,15 @@ async function drawConsistencyDetail(s) {
   }
   if (!ptsF.length) { clearConsChart(); if (note) note.textContent = 'not enough overlapping weekly history'; return; }
   const fig = document.querySelector('#consistency .cons-chart'); if (fig) fig.hidden = false;
+  const ct = chartTokens();
   drawMulti($('consChart'), [
-    { name: 'Fund', color: '#74aaff', pts: ptsF },
-    { name: 'Benchmark', color: '#f2f1ee', pts: ptsB },
+    { name: 'Fund', color: ct.series, pts: ptsF },
+    { name: 'Benchmark', color: ct.series2, pts: ptsB },
   ]);
   const above = spreads.filter((x) => x > 0).length;
   const mn = Math.min(...spreads), mx = Math.max(...spreads);
   if (note) note.textContent = `${years}Y rolling · ${ptsF.length} windows · fund above benchmark ${(100 * above / ptsF.length).toFixed(1)}% · spread ${mn.toFixed(2)} to +${mx.toFixed(2)} pp`;
-  if (leg) leg.innerHTML = '<span><i style="background:#74aaff"></i>fund</span><span><i style="background:#f2f1ee"></i>benchmark</span>';
+  if (leg) leg.innerHTML = '<span><i style="background:var(--chart-series-1)"></i>fund</span><span><i style="background:var(--chart-series-2)"></i>benchmark</span>';
 }
 
 function upperBound(arr, target) {
@@ -1090,5 +1162,5 @@ function renderMethodology() {
 
 boot().catch((e) => {
   document.body.insertAdjacentHTML('beforeend',
-    `<pre style="padding:20px;color:#f87171;font-family:ui-monospace,monospace">Failed to load data: ${e}</pre>`);
+    `<pre style="padding:20px;color:var(--danger);font-family:ui-monospace,monospace">Failed to load data: ${e}</pre>`);
 });
